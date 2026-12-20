@@ -187,7 +187,10 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 				descriptionLines = append(descriptionLines, line)
 			}
 			description := strings.Join(descriptionLines, "\n")
-			if err := m3u.Publish(videoID, title, description, link, file.FileName, file.FileSize, file.MimeType); err != nil {
+			category := m3u.ExtractCategory(caption)
+			if category == "" {
+				utils.Logger.Sugar().Warnf("Skipping M3U publish for %s: caption has no recognized Type/Category or category hashtag", videoID)
+			} else if err := m3u.Publish(videoID, title, category, description, link, file.FileName, file.FileSize, file.MimeType); err != nil {
 				utils.Logger.Sugar().Warnf("Failed to publish video %s to Cloudflare M3U: %v", videoID, err)
 			} else {
 				utils.Logger.Sugar().Infof("Published video %s to Cloudflare M3U", videoID)

@@ -22,7 +22,9 @@ var playlistSelection = struct {
 	sync.Mutex
 	entries map[int64][]m3uEntry
 	category map[int64]string
-}{entries: make(map[int64][]m3uEntry), category: make(map[int64]string)}
+	awaiting map[int64]bool
+	selected map[int64][]string
+}{entries: make(map[int64][]m3uEntry), category: make(map[int64]string), awaiting: make(map[int64]bool), selected: make(map[int64][]string)}
 
 func (m *command) LoadPlaylistManager(d dispatcher.Dispatcher) {
 	d.AddHandler(handlers.NewMessage(filters.Message.Text, playlistSelectionInput))
@@ -83,16 +85,17 @@ func renderPlaylistEntries(entries []m3uEntry, category, mode string) (string, *
 }
 
 func playlistSelectionInput(ctx *ext.Context, u *ext.Update) error {
-	if !isManagementAdmin(u) { return dispatcher.EndGroups }
+	if !isManagementAdmin(u) { return nil }
 	if u.EffectiveMessage == nil || u.EffectiveMessage.Message == nil { return nil }
 	chatID := u.EffectiveChat().GetID()
 	playlistSelection.Lock()
 	entries, pending := playlistSelection.entries[chatID]
 	category := playlistSelection.category[chatID]
+	awaiting := playlistSelection.awaiting[chatID]
 	playlistSelection.Unlock()
-	if !pending { return nil }
+	if !pending || !awaiting { return nil }
 	raw := strings.TrimSpace(u.EffectiveMessage.Message.Message)
-	if raw == "" { return nil }
+	if raw == "" || strings.HasPrefix(raw, "/") { return nil }
 	parts := strings.FieldsFunc(raw, func(r rune) bool { return r == '-' || r == ',' || r == ' ' || r == '\n' || r == '\t' })
 	indices := make([]int, 0, len(parts))
 	seen := map[int]bool{}
@@ -108,18 +111,14 @@ func playlistSelectionInput(ctx *ext.Context, u *ext.Update) error {
 		_, _ = ctx.Reply(u, ext.ReplyTextString("Send one or more video numbers, for example: 1-2-8-10."), nil)
 		return dispatcher.EndGroups
 	}
-	deleted := 0
-	for _, n := range indices {
-		if err := m3uRequest(http.MethodPost, "delete", entries[n-1].ID, nil); err != nil {
-			_, _ = ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("Stopped after %d deletions. Failed on item %d: %v", deleted, n, err)), nil)
-			return dispatcher.EndGroups
-		}
-		deleted++
-	}
+	selectedIDs := make([]string, 0, len(indices))
+	for _, n := range indices { selectedIDs = append(selectedIDs, entries[n-1].ID) }
 	playlistSelection.Lock()
-	delete(playlistSelection.entries, chatID)
-	delete(playlistSelection.category, chatID)
+	playlistSelection.selected[chatID] = selectedIDs
+	playlistSelection.awaiting[chatID] = false
 	playlistSelection.Unlock()
-	_, _ = ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("✅ Deleted %d selected video(s) from %s.", deleted, playlistCategoryName(category))), nil)
+	_, _ = ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("⚠️ Confirm deleting %d item(s) from %s?", len(selectedIDs), playlistCategoryName(category))), &ext.ReplyOpts{Markup: adminMarkup(
+		[]tg.KeyboardButtonClass{adminButton("✅ Confirm delete", "clean_confirm"), adminButton("❌ Cancel", "clean_cancel")},
+	)})
 	return dispatcher.EndGroups
 }

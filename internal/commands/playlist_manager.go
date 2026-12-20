@@ -1,0 +1,125 @@
+package commands
+
+import (
+	"fmt"
+	"encoding/json"
+	"os"
+	"time"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/celestix/gotgproto/dispatcher"
+	"github.com/celestix/gotgproto/dispatcher/handlers"
+	"github.com/celestix/gotgproto/dispatcher/handlers/filters"
+	"github.com/celestix/gotgproto/ext"
+	"github.com/gotd/td/tg"
+)
+
+var playlistSelection = struct {
+	sync.Mutex
+	entries map[int64][]m3uEntry
+	category map[int64]string
+}{entries: make(map[int64][]m3uEntry), category: make(map[int64]string)}
+
+func (m *command) LoadPlaylistManager(d dispatcher.Dispatcher) {
+	d.AddHandler(handlers.NewMessage(filters.Message.Text, playlistSelectionInput))
+}
+
+func playlistCategoryName(category string) string {
+	switch category {
+	case "short_drama": return "Short Drama"
+	case "vod": return "VOD"
+	case "music": return "Music"
+	}
+	return category
+}
+
+func getPlaylistCategory(category string) ([]m3uEntry, error) {
+	base := strings.TrimRight(os.Getenv("M3U_ADMIN_URL"), "/")
+	secret := os.Getenv("M3U_ADMIN_SECRET")
+	if base == "" || secret == "" { return nil, fmt.Errorf("M3U admin URL and secret must be configured in Railway") }
+	req, err := http.NewRequest(http.MethodGet, base+"?category="+url.QueryEscape(category), nil)
+	if err != nil { return nil, err }
+	req.Header.Set("Authorization", "Bearer "+secret)
+	resp, err := (&http.Client{Timeout:20*time.Second}).Do(req)
+	if err != nil { return nil, err }
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 { return nil, fmt.Errorf("M3U admin API returned HTTP %d", resp.StatusCode) }
+	var result m3uResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil { return nil, err }
+	return result.Entries, nil
+}
+
+func playlistCategoryButtons(action string) *tg.ReplyInlineMarkup {
+	return adminMarkup(
+		[]tg.KeyboardButtonClass{adminButton("🎬 Short Drama", action+"_short_drama")},
+		[]tg.KeyboardButtonClass{adminButton("📽 VOD", action+"_vod")},
+		[]tg.KeyboardButtonClass{adminButton("🎵 Music", action+"_music")},
+		[]tg.KeyboardButtonClass{adminButton("⬅️ Back", "home")},
+	)
+}
+
+func renderPlaylistEntries(entries []m3uEntry, category, mode string) (string, *tg.ReplyInlineMarkup) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s · %d videos\n\n", playlistCategoryName(category), len(entries))
+	if len(entries) == 0 { b.WriteString("This playlist is empty.") } else {
+		for i, entry := range entries {
+			title := strings.TrimSpace(entry.Title)
+			if title == "" { title = entry.ID }
+			fmt.Fprintf(&b, "%d. %s\n", i+1, title)
+		}
+	}
+	if mode == "clean" {
+		b.WriteString("\nChoose Delete to select video numbers, or go back.")
+		return b.String(), adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("🗑 Delete selected videos", "clean_delete_"+category)},
+			[]tg.KeyboardButtonClass{adminButton("⬅️ Back", "clean_menu")},
+		)
+	}
+	return b.String(), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back", "playlists")})
+}
+
+func playlistSelectionInput(ctx *ext.Context, u *ext.Update) error {
+	if !isManagementAdmin(u) { return dispatcher.EndGroups }
+	if u.EffectiveMessage == nil || u.EffectiveMessage.Message == nil { return nil }
+	chatID := u.EffectiveChat().GetID()
+	playlistSelection.Lock()
+	entries, pending := playlistSelection.entries[chatID]
+	category := playlistSelection.category[chatID]
+	playlistSelection.Unlock()
+	if !pending { return nil }
+	raw := strings.TrimSpace(u.EffectiveMessage.Message.Message)
+	if raw == "" { return nil }
+	parts := strings.FieldsFunc(raw, func(r rune) bool { return r == '-' || r == ',' || r == ' ' || r == '\n' || r == '\t' })
+	indices := make([]int, 0, len(parts))
+	seen := map[int]bool{}
+	for _, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 1 || n > len(entries) {
+			_, _ = ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("Invalid number %q. Send video numbers like 1-2-8-10. Valid range: 1-%d.", part, len(entries))), nil)
+			return dispatcher.EndGroups
+		}
+		if !seen[n] { indices = append(indices, n); seen[n] = true }
+	}
+	if len(indices) == 0 {
+		_, _ = ctx.Reply(u, ext.ReplyTextString("Send one or more video numbers, for example: 1-2-8-10."), nil)
+		return dispatcher.EndGroups
+	}
+	deleted := 0
+	for _, n := range indices {
+		if err := m3uRequest(http.MethodPost, "delete", entries[n-1].ID, nil); err != nil {
+			_, _ = ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("Stopped after %d deletions. Failed on item %d: %v", deleted, n, err)), nil)
+			return dispatcher.EndGroups
+		}
+		deleted++
+	}
+	playlistSelection.Lock()
+	delete(playlistSelection.entries, chatID)
+	delete(playlistSelection.category, chatID)
+	playlistSelection.Unlock()
+	_, _ = ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("✅ Deleted %d selected video(s) from %s.", deleted, playlistCategoryName(category))), nil)
+	return dispatcher.EndGroups
+}

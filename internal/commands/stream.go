@@ -105,7 +105,7 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 	if chatId == config.ValueOf.LogChannelID {
 		messageID = u.EffectiveMessage.ID
 		media = u.EffectiveMessage.Media
-		caption = u.EffectiveMessage.Message
+		caption = u.EffectiveMessage.Message.Message
 	} else {
 		update, err := utils.ForwardMessages(ctx, chatId, config.ValueOf.LogChannelID, u.EffectiveMessage.ID)
 		if err != nil {

@@ -139,6 +139,14 @@ export default {
       return renderPlaylist(await readPlaylist(env, "goated:"));
     }
 
+    // Structured video details for GOATED TV's in-app details screen.
+    if (url.pathname === "/goated.json" && request.method === "GET") {
+      const entries = await readPlaylist(env, "goated:");
+      return Response.json({ total_entries: entries.length, entries }, {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
     return new Response("Not found", { status: 404 });
   },
 };

@@ -90,17 +90,17 @@ function renderPlaylist(videos) {
   const output = ["#EXTM3U"];
 
   for (const video of videos) {
-    const title = String(video.title || "Untitled").replace(/[\\r\\n]/g, " ");
+    const title = String(video.title || "Untitled").replace(/[\r\n]/g, " ");
     const thumbnail = String(video.thumbnail || video.poster || video.tvg_logo || "")
       .trim()
-      .replace(/["\\r\\n]/g, "");
+      .replace(/["\r\n]/g, "");
 
     const logoAttribute = thumbnail ? ` tvg-logo="${thumbnail}"` : "";
     output.push(`#EXTINF:-1${logoAttribute},${title}`);
     output.push(video.stream_url);
   }
 
-  return new Response(output.join("\\n") + "\\n", {
+  return new Response(output.join("\n") + "\n", {
     headers: {
       "Content-Type": "audio/x-mpegurl; charset=utf-8",
       "Cache-Control": "no-store",

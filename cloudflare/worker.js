@@ -106,10 +106,10 @@ function renderPlaylist(videos) {
     const mimeType = m3uAttribute(video.mime_type || "");
     const fileSize = Number(video.file_size || 0);
 
-    const logoAttribute = thumbnail ? \` tvg-logo="\${m3uAttribute(thumbnail)}"\` : "";
+    const logoAttribute = thumbnail ? ` tvg-logo="${m3uAttribute(thumbnail)}"` : "";
     const detailAttributes =
-      \` group-title="GOATED Movies" title="\${m3uAttribute(title)}" description="\${description}" file-name="\${fileName}" file-size="\${fileSize}" mime-type="\${mimeType}"\`;
-    output.push(\`#EXTINF:-1\${logoAttribute}\${detailAttributes},\${title}\`);
+      ` group-title="GOATED Movies" title="${m3uAttribute(title)}" description="${description}" file-name="${fileName}" file-size="${fileSize}" mime-type="${mimeType}"`;
+    output.push(`#EXTINF:-1${logoAttribute}${detailAttributes},${title}`);
     output.push(video.stream_url);
   }
 

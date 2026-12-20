@@ -60,7 +60,9 @@ async function admin(request, env, prefix) {
 }
 
 async function writeVideo(request, env, prefix) {
-  if (request.headers.get("Authorization") !== "Bearer " + env.M3U_SECRET) {
+  // The publisher uses the same credential already used by /admin.
+  const secret = env.M3U_ADMIN_SECRET || "";
+  if (!secret || request.headers.get("Authorization") !== "Bearer " + secret) {
     return new Response("Unauthorized", { status: 401 });
   }
 

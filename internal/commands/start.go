@@ -32,8 +32,8 @@ func start(ctx *ext.Context, u *ext.Update) error {
 	if chatId == 6249293492 {
 		markup = &tg.ReplyKeyboardMarkup{
 			Rows: []tg.KeyboardButtonRow{
-				{Buttons: []tg.KeyboardButtonClass{&tg.KeyboardButton{Text: "/manage"}}},
-				{Buttons: []tg.KeyboardButtonClass{&tg.KeyboardButton{Text: "/m3u"}, &tg.KeyboardButton{Text: "/catalog"}}},
+				{Buttons: []tg.KeyboardButtonClass{&tg.KeyboardButton{Text: "Manage All Playlists"}}},
+				{Buttons: []tg.KeyboardButtonClass{&tg.KeyboardButton{Text: "/manage"}, &tg.KeyboardButton{Text: "/catalog"}}},
 			},
 			Resize: true,
 		}

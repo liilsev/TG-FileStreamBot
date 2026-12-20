@@ -33,6 +33,7 @@ type m3uEntry struct {
 	ID string `json:"id"`
 	Title string `json:"title"`
 	StreamURL string `json:"stream_url"`
+	Category string `json:"category"`
 }
 type m3uResponse struct {
 	Entries []m3uEntry `json:"entries"`
@@ -90,6 +91,7 @@ func managePanel(ctx *ext.Context, u *ext.Update) error {
 	if !isManagementAdmin(u) { return dispatcher.EndGroups }
 	markup := adminMarkup(
 		[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"), adminButton("📚 ReelRelay catalog","catalog")},
+		[]tg.KeyboardButtonClass{adminButton("🧹 Clean GOATED playlists","clean_menu")},
 		[]tg.KeyboardButtonClass{adminButton("🧹 Clear M3U","ask_m3uclear"), adminButton("🧹 Clear catalog","ask_catalogclear")},
 		[]tg.KeyboardButtonClass{adminButton("🚨 Clear both","ask_clearboth")},
 	)
@@ -104,9 +106,47 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 	chatID := u.EffectiveChat().GetID()
 	data := strings.TrimPrefix(string(q.Data), "adm_")
 	switch {
+	case data == "clean_menu":
+		return sendAdmin(ctx, chatID, "🧹 GOATED playlist cleanup\\nChoose a category:", adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("🎬 Short Drama","clean_cat_short_drama")},
+			[]tg.KeyboardButtonClass{adminButton("📽 VOD","clean_cat_vod")},
+			[]tg.KeyboardButtonClass{adminButton("🎵 Music","clean_cat_music")},
+			[]tg.KeyboardButtonClass{adminButton("🧹 All categories","clean_cat_all")},
+			[]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")}))
+	case strings.HasPrefix(data, "clean_cat_"):
+		category := strings.TrimPrefix(data, "clean_cat_")
+		if category != "short_drama" && category != "vod" && category != "music" && category != "all" { return sendAdmin(ctx, chatID, "Invalid category.", nil) }
+		label := map[string]string{"short_drama":"Short Drama","vod":"VOD","music":"Music","all":"ALL GOATED categories"}[category]
+		return sendAdmin(ctx, chatID, "Selected: "+label+"\\nChoose what to clean:", adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("🧹 Playlist only","clean_mode_playlist_"+category)},
+			[]tg.KeyboardButtonClass{adminButton("🗃 Telegram files","clean_mode_telegram_"+category)},
+			[]tg.KeyboardButtonClass{adminButton("⬅️ Back","clean_menu")}))
+	case strings.HasPrefix(data, "clean_mode_telegram_"):
+		return sendAdmin(ctx, chatID, "⚠️ Telegram-file cleanup is not available yet: the playlist records do not contain the original Telegram chat/message IDs. Nothing was deleted from Telegram. Choose Playlist only instead.", adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("🧹 Playlist only","clean_mode_playlist_"+strings.TrimPrefix(data,"clean_mode_telegram_"))},
+			[]tg.KeyboardButtonClass{adminButton("⬅️ Back","clean_menu")}))
+	case strings.HasPrefix(data, "clean_mode_playlist_"):
+		category := strings.TrimPrefix(data, "clean_mode_playlist_")
+		if category != "short_drama" && category != "vod" && category != "music" && category != "all" { return sendAdmin(ctx, chatID, "Invalid category.", nil) }
+		rememberConfirmation("goated-clean:"+category)
+		label := map[string]string{"short_drama":"Short Drama","vod":"VOD","music":"Music","all":"ALL GOATED categories"}[category]
+		return sendAdmin(ctx, chatID, "⚠️ Confirm deleting "+label+" entries from GOATED playlists only? Original Telegram files will remain untouched.", adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("✅ CONFIRM CLEAN","clean_confirm_"+category)},
+			[]tg.KeyboardButtonClass{adminButton("Cancel","clean_menu")}))
+	case strings.HasPrefix(data, "clean_confirm_"):
+		category := strings.TrimPrefix(data, "clean_confirm_")
+		if category != "short_drama" && category != "vod" && category != "music" && category != "all" { return sendAdmin(ctx, chatID, "Invalid category.", nil) }
+		if !consumeConfirmation("goated-clean:"+category) { return sendAdmin(ctx, chatID, "Confirmation expired. Nothing was deleted.", adminMarkup([]tg.KeyboardButtonClass{adminButton("Cleanup menu","clean_menu")})) }
+		var err error
+		if category == "all" { err = m3uRequest(http.MethodPost, "clear", "", nil) } else { err = m3uCategoryClear(category) }
+		if err != nil { return sendAdmin(ctx, chatID, "❌ Cleanup failed: "+err.Error(), adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")})) }
+		return sendAdmin(ctx, chatID, "✅ Playlist cleanup completed for "+category+". Telegram files were not touched.", adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("Clean another category","clean_menu")},
+			[]tg.KeyboardButtonClass{adminButton("Home","home")}))
 	case data == "home":
 		return sendAdmin(ctx, chatID, "🛠 FileStreamBot Admin Panel", adminMarkup(
 			[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"),adminButton("📚 ReelRelay catalog","catalog")},
+			[]tg.KeyboardButtonClass{adminButton("🧹 Clean GOATED playlists","clean_menu")},
 			[]tg.KeyboardButtonClass{adminButton("🧹 Clear M3U","ask_m3uclear"),adminButton("🧹 Clear catalog","ask_catalogclear")},
 			[]tg.KeyboardButtonClass{adminButton("🚨 Clear both","ask_clearboth")}))
 	case data == "m3u":
@@ -218,6 +258,21 @@ func catalogRequest(method, action, id string, target any) error {
 }
 func m3uRequest(method, action, id string, target any) error {
 	return adminRequest(os.Getenv("M3U_ADMIN_URL"), os.Getenv("M3U_ADMIN_SECRET"), method, action, id, target)
+}
+func m3uCategoryClear(category string) error {
+	base := strings.TrimRight(os.Getenv("M3U_ADMIN_URL"), "/")
+	secret := os.Getenv("M3U_ADMIN_SECRET")
+	if base == "" || secret == "" { return fmt.Errorf("M3U admin URL and secret must be configured in Railway") }
+	payload, _ := json.Marshal(map[string]string{"action":"clear_category", "category":category})
+	req, err := http.NewRequest(http.MethodPost, base, bytes.NewReader(payload))
+	if err != nil { return err }
+	req.Header.Set("Authorization", "Bearer "+secret)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout:20*time.Second}).Do(req)
+	if err != nil { return err }
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 { return fmt.Errorf("admin API returned HTTP %d", resp.StatusCode) }
+	return nil
 }
 
 func pageNumber(u *ext.Update) int {

@@ -1,14 +1,6 @@
-export interface Env {
-  M3U_SECRET: string;
-  M3U_ADMIN_SECRET: string;
-  BOT2_M3U: KVNamespace;
-}
-
-type Video = { id: string; title: string; stream_url: string };
-
 async function readM3U(env) {
-  const videos: Video[] = [];
-  let cursor: string | undefined;
+  const videos = [];
+  let cursor;
   do {
     const page = await env.BOT2_M3U.list({ prefix: "video:", cursor });
     const values = await Promise.all(page.keys.map(key => env.BOT2_M3U.get(key.name, "json")));
@@ -53,7 +45,7 @@ async function admin(request, env) {
   }
 
   if (body.action === "clear") {
-    let cursor: string | undefined;
+    let cursor;
     let deleted = 0;
     do {
       const page = await env.BOT2_M3U.list({ prefix: "video:", cursor });

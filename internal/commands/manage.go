@@ -169,7 +169,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		if err != nil { return sendAdmin(ctx, chatID, fmt.Sprintf("✅ Removed %d entries. Refresh failed: %v", deleted, err), playlistCategoryButtons("view_cat")) }
 		body, markup := renderPlaylistEntries(updated, category, "clean")
 		return sendAdmin(ctx, chatID, fmt.Sprintf("✅ Cleaned %d entries from %s. Telegram files were untouched.\\n\\n%s", deleted, playlistCategoryName(category), body), markup)
-	case strings.HasPrefix(data, "playlist_del_"):
+	case strings.HasPrefix(data, "playlist_del_") && !strings.HasPrefix(data, "playlist_del_confirm_"):
 		payload := strings.TrimPrefix(data, "playlist_del_")
 		category := ""
 		for _, candidate := range []string{"short_drama", "vod", "music"} {

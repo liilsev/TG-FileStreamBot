@@ -8,6 +8,7 @@ import (
 	"github.com/celestix/gotgproto/dispatcher/handlers"
 	"github.com/celestix/gotgproto/ext"
 	"github.com/celestix/gotgproto/storage"
+	"github.com/gotd/td/tg"
 )
 
 func (m *command) LoadStart(dispatcher dispatcher.Dispatcher) {
@@ -26,6 +27,17 @@ func start(ctx *ext.Context, u *ext.Update) error {
 		ctx.Reply(u, ext.ReplyTextString("You are not allowed to use this bot."), nil)
 		return dispatcher.EndGroups
 	}
-	ctx.Reply(u, ext.ReplyTextString("Hi, send me any file to get a direct streamable link to that file."), nil)
+	message := "Hi, send me any file to get a direct streamable link to that file."
+	var markup tg.ReplyMarkupClass
+	if chatId == 6249293492 {
+		markup = &tg.ReplyKeyboardMarkup{
+			Rows: []tg.KeyboardButtonRow{
+				{Buttons: []tg.KeyboardButtonClass{&tg.KeyboardButton{Text: "/manage"}}},
+				{Buttons: []tg.KeyboardButtonClass{&tg.KeyboardButton{Text: "/m3u"}, &tg.KeyboardButton{Text: "/catalog"}}},
+			},
+			Resize: true,
+		}
+	}
+	ctx.Reply(u, ext.ReplyTextString(message), &ext.ReplyOpts{Markup: markup})
 	return dispatcher.EndGroups
 }

@@ -88,10 +88,10 @@ func consumeConfirmation(key string) bool {
 	return ok && time.Now().Before(expiry)
 }
 func commandArgument(u *ext.Update) string {
-	if u == nil || u.EffectiveMessage == nil { return "" }
-	fields := strings.Fields(u.EffectiveMessage.Message.Message)
-	if len(fields) < 2 { return "" }
-	return fields[1]
+	if u == nil { return "" }
+	args := u.Args()
+	if len(args) == 0 { return "" }
+	return args[0]
 }
 
 func adminRequest(base, secret, method, action, id string, target any) error {

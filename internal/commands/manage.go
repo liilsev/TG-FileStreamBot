@@ -89,7 +89,10 @@ func manageQuickButton(ctx *ext.Context, u *ext.Update) error {
 }
 func managePanel(ctx *ext.Context, u *ext.Update) error {
 	if !isManagementAdmin(u) { return dispatcher.EndGroups }
-	_, err := ctx.Reply(u, ext.ReplyTextString("📂 Manage playlists\nChoose a playlist:"), &ext.ReplyOpts{Markup:playlistCategoryButtons("view_cat")})
+	_, err := ctx.Reply(u, ext.ReplyTextString("🛠 FileStreamBot Management\nChoose what you want to manage:"), &ext.ReplyOpts{Markup:adminMarkup(
+		[]tg.KeyboardButtonClass{adminButton("📂 Playlists", "playlists")},
+		[]tg.KeyboardButtonClass{adminButton("📚 Catalog", "catalog")},
+	)})
 	return err
 }
 func manageCallback(ctx *ext.Context, u *ext.Update) error {
@@ -136,6 +139,64 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		playlistSelection.Unlock()
 		body, markup := renderPlaylistEntries(entries, category, "clean")
 		return sendAdmin(ctx, chatID, body, markup)
+	case strings.HasPrefix(data, "clean_all_") && !strings.HasPrefix(data, "clean_all_confirm_"):
+		category := strings.TrimPrefix(data, "clean_all_")
+		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
+		entries, err := getPlaylistCategory(category)
+		if err != nil { return sendAdmin(ctx, chatID, "❌ Could not load playlist: "+err.Error(), nil) }
+		if len(entries) == 0 { return sendAdmin(ctx, chatID, "This playlist is already empty.", adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back", "playlists")})) }
+		rememberConfirmation("playlist-clean-all:"+category)
+		return sendAdmin(ctx, chatID, fmt.Sprintf("⚠️ Clean all %d videos from %s? Telegram files will not be deleted.", len(entries), playlistCategoryName(category)), adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("✅ Confirm Clean All", "clean_all_confirm_"+category)},
+			[]tg.KeyboardButtonClass{adminButton("❌ Cancel", "view_cat_"+category)},
+		))
+	case strings.HasPrefix(data, "clean_all_confirm_"):
+		category := strings.TrimPrefix(data, "clean_all_confirm_")
+		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
+		if !consumeConfirmation("playlist-clean-all:"+category) { return sendAdmin(ctx, chatID, "Confirmation expired. Open the playlist again.", playlistCategoryButtons("view_cat")) }
+		entries, err := getPlaylistCategory(category)
+		if err != nil { return sendAdmin(ctx, chatID, "❌ Could not load playlist: "+err.Error(), nil) }
+		deleted := 0
+		for _, entry := range entries {
+			if err := m3uRequest(http.MethodPost, "delete", entry.ID, nil); err != nil {
+				updated, _ := getPlaylistCategory(category)
+				body, markup := renderPlaylistEntries(updated, category, "clean")
+				return sendAdmin(ctx, chatID, fmt.Sprintf("❌ Clean All stopped after %d of %d entries: %v\\n\\n%s", deleted, len(entries), err, body), markup)
+			}
+			deleted++
+		}
+		updated, err := getPlaylistCategory(category)
+		if err != nil { return sendAdmin(ctx, chatID, fmt.Sprintf("✅ Removed %d entries. Refresh failed: %v", deleted, err), playlistCategoryButtons("view_cat")) }
+		body, markup := renderPlaylistEntries(updated, category, "clean")
+		return sendAdmin(ctx, chatID, fmt.Sprintf("✅ Cleaned %d entries from %s. Telegram files were untouched.\\n\\n%s", deleted, playlistCategoryName(category), body), markup)
+	case strings.HasPrefix(data, "playlist_del_"):
+		payload := strings.TrimPrefix(data, "playlist_del_")
+		category := ""
+		for _, candidate := range []string{"short_drama", "vod", "music"} {
+			prefix := candidate + "_"
+			if strings.HasPrefix(payload, prefix) { category = candidate; payload = strings.TrimPrefix(payload, prefix); break }
+		}
+		if category == "" || payload == "" { return sendAdmin(ctx, chatID, "Invalid video selection.", nil) }
+		rememberConfirmation("playlist-video-delete:"+category+":"+payload)
+		return sendAdmin(ctx, chatID, "⚠️ Delete this video entry from "+playlistCategoryName(category)+"? The Telegram file will remain untouched.", adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("✅ Confirm delete", "playlist_del_confirm_"+category+"_"+payload)},
+			[]tg.KeyboardButtonClass{adminButton("❌ Cancel", "view_cat_"+category)},
+		))
+	case strings.HasPrefix(data, "playlist_del_confirm_"):
+		payload := strings.TrimPrefix(data, "playlist_del_confirm_")
+		category := ""
+		for _, candidate := range []string{"short_drama", "vod", "music"} {
+			prefix := candidate + "_"
+			if strings.HasPrefix(payload, prefix) { category = candidate; payload = strings.TrimPrefix(payload, prefix); break }
+		}
+		if category == "" || payload == "" || !consumeConfirmation("playlist-video-delete:"+category+":"+payload) {
+			return sendAdmin(ctx, chatID, "Confirmation expired. Open the playlist again.", playlistCategoryButtons("view_cat"))
+		}
+		if err := m3uRequest(http.MethodPost, "delete", payload, nil); err != nil { return sendAdmin(ctx, chatID, "❌ Delete failed: "+err.Error(), nil) }
+		updated, err := getPlaylistCategory(category)
+		if err != nil { return sendAdmin(ctx, chatID, "✅ Entry deleted, but playlist refresh failed: "+err.Error(), playlistCategoryButtons("view_cat")) }
+		body, markup := renderPlaylistEntries(updated, category, "clean")
+		return sendAdmin(ctx, chatID, "✅ Video entry deleted. Telegram file untouched.\\n\\n"+body, markup)
 	case strings.HasPrefix(data, "clean_delete_"):
 		category := strings.TrimPrefix(data, "clean_delete_")
 		playlistSelection.Lock()

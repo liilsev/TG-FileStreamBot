@@ -92,8 +92,6 @@ func managePanel(ctx *ext.Context, u *ext.Update) error {
 	markup := adminMarkup(
 		[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"), adminButton("📚 ReelRelay catalog","catalog")},
 		[]tg.KeyboardButtonClass{adminButton("📂 GOATED playlists","playlists"), adminButton("🧹 Clean GOATED playlists","clean_menu")},
-		[]tg.KeyboardButtonClass{adminButton("🧹 Clear M3U","ask_m3uclear"), adminButton("🧹 Clear catalog","ask_catalogclear")},
-		[]tg.KeyboardButtonClass{adminButton("🚨 Clear both","ask_clearboth")},
 	)
 	_, err := ctx.Reply(u, ext.ReplyTextString("🛠 FileStreamBot Admin Panel\nChoose what to manage:"), &ext.ReplyOpts{Markup:markup})
 	return err
@@ -166,8 +164,6 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		return sendAdmin(ctx, chatID, "🛠 FileStreamBot Admin Panel", adminMarkup(
 			[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"),adminButton("📚 ReelRelay catalog","catalog")},
 			[]tg.KeyboardButtonClass{adminButton("📂 GOATED playlists","playlists"), adminButton("🧹 Clean GOATED playlists","clean_menu")},
-			[]tg.KeyboardButtonClass{adminButton("🧹 Clear M3U","ask_m3uclear"),adminButton("🧹 Clear catalog","ask_catalogclear")},
-			[]tg.KeyboardButtonClass{adminButton("🚨 Clear both","ask_clearboth")}))
 	case data == "m3u":
 		var result m3uResponse
 		if err:=m3uRequest(http.MethodGet,"","",&result); err!=nil { return sendAdmin(ctx,chatID,"M3U API error: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})) }

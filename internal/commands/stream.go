@@ -153,7 +153,19 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 		if videoID == "" {
 			utils.Logger.Warn("Skipping M3U publish: vault video caption has no ReelRelay ID")
 		} else {
-			title := strings.TrimSpace(file.FileName)
+			// ReelRelay stores the original video title as the first caption line.
+			// Prefer it over Telegram's sanitized upload filename (which may contain
+			// underscores or other filesystem-safe substitutions).
+			title := ""
+			if caption != "" {
+				lines := strings.SplitN(caption, "\\n", 2)
+				if len(lines) > 0 {
+					title = strings.TrimSpace(lines[0])
+				}
+			}
+			if title == "" {
+				title = strings.TrimSpace(file.FileName)
+			}
 			if title == "" {
 				title = videoID
 			}

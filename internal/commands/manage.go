@@ -107,7 +107,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		return sendAdmin(ctx, chatID, "📂 M3U Playlist\nChoose a playlist to manage:", playlistCategoryButtons("view_cat"))
 	case strings.HasPrefix(data, "view_cat_"):
 		category := strings.TrimPrefix(data, "view_cat_")
-		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
+		if category != "short_drama" && category != "series_short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
 		entries, err := getPlaylistCategory(category)
 		if err != nil { return sendAdmin(ctx, chatID, "❌ Could not load playlist: "+err.Error(), nil) }
 		playlistSelection.Lock()
@@ -128,7 +128,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		return sendAdmin(ctx, chatID, "📂 Choose a playlist:", playlistCategoryButtons("view_cat"))
 	case strings.HasPrefix(data, "clean_cat_"):
 		category := strings.TrimPrefix(data, "clean_cat_")
-		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
+		if category != "short_drama" && category != "series_short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
 		entries, err := getPlaylistCategory(category)
 		if err != nil { return sendAdmin(ctx, chatID, "❌ Could not load playlist: "+err.Error(), nil) }
 		playlistSelection.Lock()
@@ -141,7 +141,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		return sendAdmin(ctx, chatID, body, markup)
 	case strings.HasPrefix(data, "clean_all_") && !strings.HasPrefix(data, "clean_all_confirm_"):
 		category := strings.TrimPrefix(data, "clean_all_")
-		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
+		if category != "short_drama" && category != "series_short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
 		entries, err := getPlaylistCategory(category)
 		if err != nil { return sendAdmin(ctx, chatID, "❌ Could not load playlist: "+err.Error(), nil) }
 		if len(entries) == 0 { return sendAdmin(ctx, chatID, "This playlist is already empty.", adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back", "playlists")})) }
@@ -152,7 +152,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		))
 	case strings.HasPrefix(data, "clean_all_confirm_"):
 		category := strings.TrimPrefix(data, "clean_all_confirm_")
-		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
+		if category != "short_drama" && category != "series_short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
 		if !consumeConfirmation("playlist-clean-all:"+category) { return sendAdmin(ctx, chatID, "Confirmation expired. Open the playlist again.", playlistCategoryButtons("view_cat")) }
 		entries, err := getPlaylistCategory(category)
 		if err != nil { return sendAdmin(ctx, chatID, "❌ Could not load playlist: "+err.Error(), nil) }
@@ -172,7 +172,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 	case strings.HasPrefix(data, "playlist_del_") && !strings.HasPrefix(data, "playlist_del_confirm_"):
 		payload := strings.TrimPrefix(data, "playlist_del_")
 		category := ""
-		for _, candidate := range []string{"short_drama", "vod", "music"} {
+		for _, candidate := range []string{"short_drama", "series_short_drama", "vod", "music"} {
 			prefix := candidate + "_"
 			if strings.HasPrefix(payload, prefix) { category = candidate; payload = strings.TrimPrefix(payload, prefix); break }
 		}
@@ -185,7 +185,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 	case strings.HasPrefix(data, "playlist_del_confirm_"):
 		payload := strings.TrimPrefix(data, "playlist_del_confirm_")
 		category := ""
-		for _, candidate := range []string{"short_drama", "vod", "music"} {
+		for _, candidate := range []string{"short_drama", "series_short_drama", "vod", "music"} {
 			prefix := candidate + "_"
 			if strings.HasPrefix(payload, prefix) { category = candidate; payload = strings.TrimPrefix(payload, prefix); break }
 		}

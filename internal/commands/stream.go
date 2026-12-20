@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"EverythingSuckz/fsb/config"
+	"EverythingSuckz/fsb/internal/m3u"
 	"EverythingSuckz/fsb/internal/utils"
 
 	"github.com/celestix/gotgproto/dispatcher"
@@ -94,33 +95,49 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 		ctx.Reply(u, ext.ReplyTextString("Sorry, this message type is unsupported."), nil)
 		return dispatcher.EndGroups
 	}
-	update, err := utils.ForwardMessages(ctx, chatId, config.ValueOf.LogChannelID, u.EffectiveMessage.ID)
-	if err != nil {
-		utils.Logger.Sugar().Error(err)
-		ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("Error - %s", err.Error())), nil)
-		return dispatcher.EndGroups
+
+	var messageID int
+	var media tg.MessageMediaClass
+	var caption string
+
+	// When the incoming post is already in LOG_CHANNEL (the Telegram vault),
+	// use it in place. This avoids forwarding/uploading a second Telegram copy.
+	if chatId == config.ValueOf.LogChannelID {
+		messageID = u.EffectiveMessage.ID
+		media = u.EffectiveMessage.Media
+		caption = u.EffectiveMessage.Message
+	} else {
+		update, err := utils.ForwardMessages(ctx, chatId, config.ValueOf.LogChannelID, u.EffectiveMessage.ID)
+		if err != nil {
+			utils.Logger.Sugar().Error(err)
+			ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("Error - %s", err.Error())), nil)
+			return dispatcher.EndGroups
+		}
+		if len(update.Updates) < 2 {
+			ctx.Reply(u, ext.ReplyTextString("Error - unexpected update structure from Telegram"), nil)
+			return dispatcher.EndGroups
+		}
+		msgIDUpdate, ok := update.Updates[0].(*tg.UpdateMessageID)
+		if !ok {
+			ctx.Reply(u, ext.ReplyTextString("Error - unexpected update type"), nil)
+			return dispatcher.EndGroups
+		}
+		messageID = msgIDUpdate.ID
+		newMsg, ok := update.Updates[1].(*tg.UpdateNewChannelMessage)
+		if !ok {
+			ctx.Reply(u, ext.ReplyTextString("Error - unexpected channel message update"), nil)
+			return dispatcher.EndGroups
+		}
+		msg, ok := newMsg.Message.(*tg.Message)
+		if !ok {
+			ctx.Reply(u, ext.ReplyTextString("Error - unexpected message type"), nil)
+			return dispatcher.EndGroups
+		}
+		media = msg.Media
+		caption = msg.Message
 	}
-	if len(update.Updates) < 2 {
-		ctx.Reply(u, ext.ReplyTextString("Error - unexpected update structure from Telegram"), nil)
-		return dispatcher.EndGroups
-	}
-	msgIDUpdate, ok := update.Updates[0].(*tg.UpdateMessageID)
-	if !ok {
-		ctx.Reply(u, ext.ReplyTextString("Error - unexpected update type"), nil)
-		return dispatcher.EndGroups
-	}
-	messageID := msgIDUpdate.ID
-	newMsg, ok := update.Updates[1].(*tg.UpdateNewChannelMessage)
-	if !ok {
-		ctx.Reply(u, ext.ReplyTextString("Error - unexpected channel message update"), nil)
-		return dispatcher.EndGroups
-	}
-	msg, ok := newMsg.Message.(*tg.Message)
-	if !ok {
-		ctx.Reply(u, ext.ReplyTextString("Error - unexpected message type"), nil)
-		return dispatcher.EndGroups
-	}
-	file, err := utils.FileFromMedia(msg.Media)
+
+	file, err := utils.FileFromMedia(media)
 	if err != nil {
 		ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("Error - %s", err.Error())), nil)
 		return dispatcher.EndGroups
@@ -128,6 +145,25 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 	fullHash := utils.PackFile(file.FileName, file.FileSize, file.MimeType, file.ID)
 	hash := utils.GetShortHash(fullHash)
 	link := fmt.Sprintf("%s/stream/%d?hash=%s", config.ValueOf.Host, messageID, hash)
+
+	// Only publish videos posted directly into the configured vault.
+	// The ReelRelay ID is the stable deduplication key in Cloudflare KV.
+	if chatId == config.ValueOf.LogChannelID && strings.HasPrefix(file.MimeType, "video/") {
+		videoID := m3u.ExtractVideoID(caption)
+		if videoID == "" {
+			utils.Logger.Warn("Skipping M3U publish: vault video caption has no ReelRelay ID")
+		} else {
+			title := strings.TrimSpace(file.FileName)
+			if title == "" {
+				title = videoID
+			}
+			if err := m3u.Publish(videoID, title, link); err != nil {
+				utils.Logger.Warn("Failed to publish video to Cloudflare M3U", zap.Error(err), zap.String("video_id", videoID))
+			} else {
+				utils.Logger.Info("Published video to Cloudflare M3U", zap.String("video_id", videoID))
+			}
+		}
+	}
 
 	name := strings.TrimSpace(file.FileName)
 	if name == "" {

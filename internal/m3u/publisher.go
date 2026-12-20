@@ -18,6 +18,10 @@ type entry struct {
 	Title     string `json:"title"`
 	StreamURL string `json:"stream_url"`
 	Thumbnail string `json:"thumbnail"`
+	Description string `json:"description,omitempty"`
+	FileName string `json:"file_name,omitempty"`
+	FileSize int64 `json:"file_size,omitempty"`
+	MimeType string `json:"mime_type,omitempty"`
 }
 
 func ExtractVideoID(caption string) string {
@@ -30,7 +34,7 @@ func ExtractVideoID(caption string) string {
 
 // Publish upserts one video by its ReelRelay ID. Cloudflare KV uses that ID
 // as the key, so retries update the same entry instead of creating duplicates.
-func Publish(id, title, streamURL string) error {
+func Publish(id, title, description, streamURL, fileName string, fileSize int64, mimeType string) error {
 	endpoint := strings.TrimRight(os.Getenv("M3U_UPDATE_URL"), "/")
 	// Reuse the admin credential: it is already shared with the Worker and
 	// avoids two independently managed secrets drifting out of sync.
@@ -43,7 +47,7 @@ func Publish(id, title, streamURL string) error {
 	}
 
 	thumbnail := fmt.Sprintf("https://i.ytimg.com/vi_webp/%s/maxresdefault.webp", id)
-	payload, err := json.Marshal(entry{ID: id, Title: title, StreamURL: streamURL, Thumbnail: thumbnail})
+	payload, err := json.Marshal(entry{ID: id, Title: title, Description: description, StreamURL: streamURL, Thumbnail: thumbnail, FileName: fileName, FileSize: fileSize, MimeType: mimeType})
 	if err != nil {
 		return err
 	}

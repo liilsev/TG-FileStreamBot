@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -126,6 +127,14 @@ func m3uRequest(method, action, id string, target any) error {
 	return adminRequest(os.Getenv("M3U_ADMIN_URL"), os.Getenv("M3U_ADMIN_SECRET"), method, action, id, target)
 }
 
+func pageNumber(u *ext.Update) int {
+	args := u.Args()
+	if len(args) == 0 { return 1 }
+	page, err := strconv.Atoi(args[0])
+	if err != nil || page < 1 { return 1 }
+	return page
+}
+
 func manageCatalog(ctx *ext.Context, u *ext.Update) error {
 	if !isManagementAdmin(u) { return dispatcher.EndGroups }
 	var result catalogResponse
@@ -133,13 +142,20 @@ func manageCatalog(ctx *ext.Context, u *ext.Update) error {
 		return managementReply(ctx, u, "❌ "+err.Error())
 	}
 	if len(result.Videos) == 0 { return managementReply(ctx, u, "📚 ReelRelay catalog is empty.") }
+	page := pageNumber(u)
+	const pageSize = 10
+	start := (page - 1) * pageSize
+	if start >= len(result.Videos) { return managementReply(ctx, u, fmt.Sprintf("No catalog page %d. Total pages: %d.", page, (len(result.Videos)+pageSize-1)/pageSize)) }
+	end := start + pageSize
+	if end > len(result.Videos) { end = len(result.Videos) }
 	var b strings.Builder
-	fmt.Fprintf(&b, "📚 ReelRelay catalog · %d videos\n\n", len(result.Videos))
-	for i, v := range result.Videos {
+	fmt.Fprintf(&b, "📚 ReelRelay catalog · %d videos · page %d/%d\n\n", len(result.Videos), page, (len(result.Videos)+pageSize-1)/pageSize)
+	for i := start; i < end; i++ {
+		v := result.Videos[i]
 		title := strings.TrimSpace(v.Title); if title == "" { title = "Untitled" }
 		fmt.Fprintf(&b, "%d. %s\nID: %s\n\n", i+1, title, v.ID)
-		if i == 9 { b.WriteString("Showing first 10. Use /catalogdelete ID to remove an entry."); break }
 	}
+	b.WriteString("Next: /catalog " + strconv.Itoa(page+1) + " · Delete: /catalogdelete ID")
 	return managementReply(ctx, u, b.String())
 }
 func manageCatalogDelete(ctx *ext.Context, u *ext.Update) error {
@@ -174,13 +190,20 @@ func manageM3U(ctx *ext.Context, u *ext.Update) error {
 	var result m3uResponse
 	if err := m3uRequest(http.MethodGet, "", "", &result); err != nil { return managementReply(ctx, u, "❌ "+err.Error()) }
 	if len(result.Entries) == 0 { return managementReply(ctx, u, "📺 M3U list is empty.") }
+	page := pageNumber(u)
+	const pageSize = 10
+	start := (page - 1) * pageSize
+	if start >= len(result.Entries) { return managementReply(ctx, u, fmt.Sprintf("No M3U page %d. Total pages: %d.", page, (len(result.Entries)+pageSize-1)/pageSize)) }
+	end := start + pageSize
+	if end > len(result.Entries) { end = len(result.Entries) }
 	var b strings.Builder
-	fmt.Fprintf(&b, "📺 Saved M3U links · %d entries\n\n", len(result.Entries))
-	for i, entry := range result.Entries {
+	fmt.Fprintf(&b, "📺 Saved M3U links · %d entries · page %d/%d\n\n", len(result.Entries), page, (len(result.Entries)+pageSize-1)/pageSize)
+	for i := start; i < end; i++ {
+		entry := result.Entries[i]
 		title := strings.TrimSpace(entry.Title); if title == "" { title = "Untitled" }
 		fmt.Fprintf(&b, "%d. %s\nID: %s\n\n", i+1, title, entry.ID)
-		if i == 9 { b.WriteString("Showing first 10. Use /m3udelete ID to remove an entry."); break }
 	}
+	b.WriteString("Next: /m3u " + strconv.Itoa(page+1) + " · Delete: /m3udelete ID")
 	return managementReply(ctx, u, b.String())
 }
 func manageM3UDelete(ctx *ext.Context, u *ext.Update) error {

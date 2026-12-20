@@ -158,9 +158,9 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 				title = videoID
 			}
 			if err := m3u.Publish(videoID, title, link); err != nil {
-				utils.Logger.Warn("Failed to publish video to Cloudflare M3U", zap.Error(err), zap.String("video_id", videoID))
+				utils.Logger.Sugar().Warnf("Failed to publish video %s to Cloudflare M3U: %v", videoID, err)
 			} else {
-				utils.Logger.Info("Published video to Cloudflare M3U", zap.String("video_id", videoID))
+				utils.Logger.Sugar().Infof("Published video %s to Cloudflare M3U", videoID)
 			}
 		}
 	}

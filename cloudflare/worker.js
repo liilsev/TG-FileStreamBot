@@ -1,8 +1,8 @@
-async function readM3U(env) {
+async function readPlaylist(env, prefix) {
   const videos = [];
   let cursor;
   do {
-    const page = await env.BOT2_M3U.list({ prefix: "video:", cursor });
+    const page = await env.BOT2_M3U.list({ prefix, cursor });
     const values = await Promise.all(page.keys.map(key => env.BOT2_M3U.get(key.name, "json")));
     videos.push(...values.filter(Boolean));
     cursor = page.list_complete ? undefined : page.cursor;
@@ -10,14 +10,14 @@ async function readM3U(env) {
   return videos;
 }
 
-async function admin(request, env) {
+async function admin(request, env, prefix) {
   const secret = env.M3U_ADMIN_SECRET || "";
   if (!secret || request.headers.get("Authorization") !== "Bearer " + secret) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
 
   if (request.method === "GET") {
-    const entries = await readM3U(env);
+    const entries = await readPlaylist(env, prefix);
     return Response.json({ total_entries: entries.length, entries }, {
       headers: { "Cache-Control": "no-store" },
     });
@@ -37,7 +37,7 @@ async function admin(request, env) {
   if (body.action === "delete") {
     const id = typeof body.id === "string" ? body.id : "";
     if (!id) return Response.json({ error: "missing_id" }, { status: 400 });
-    const key = "video:" + encodeURIComponent(id);
+    const key = prefix + encodeURIComponent(id);
     const existing = await env.BOT2_M3U.get(key);
     if (existing === null) return Response.json({ error: "not_found" }, { status: 404 });
     await env.BOT2_M3U.delete(key);
@@ -48,7 +48,7 @@ async function admin(request, env) {
     let cursor;
     let deleted = 0;
     do {
-      const page = await env.BOT2_M3U.list({ prefix: "video:", cursor });
+      const page = await env.BOT2_M3U.list({ prefix, cursor });
       await Promise.all(page.keys.map(key => env.BOT2_M3U.delete(key.name)));
       deleted += page.keys.length;
       cursor = page.list_complete ? undefined : page.cursor;
@@ -59,6 +59,43 @@ async function admin(request, env) {
   return Response.json({ error: "unsupported_action" }, { status: 400 });
 }
 
+async function writeVideo(request, env, prefix) {
+  if (request.headers.get("Authorization") !== "Bearer " + env.M3U_SECRET) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
+  let video;
+  try {
+    video = await request.json();
+  } catch {
+    return Response.json({ error: "bad_json" }, { status: 400 });
+  }
+
+  if (!video.id || !video.title || !video.stream_url ||
+      !video.stream_url.startsWith("https://")) {
+    return new Response("Invalid video data", { status: 400 });
+  }
+
+  await env.BOT2_M3U.put(
+    prefix + encodeURIComponent(String(video.id)),
+    JSON.stringify(video)
+  );
+
+  return Response.json({ success: true });
+}
+
+function renderPlaylist(videos) {
+  const output = ["#EXTM3U"];
+  for (const video of videos) {
+    const title = String(video.title).replace(/[\\r\\n]/g, " ");
+    output.push(`#EXTINF:-1,${title}`);
+    output.push(video.stream_url);
+  }
+  return new Response(output.join("\\n") + "\\n", {
+    headers: { "Content-Type": "audio/x-mpegurl; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -67,42 +104,27 @@ export default {
       return new Response("TG FileStreamBot M3U service online");
     }
 
+    // Admin panel manages the new GOATED playlist only.
     if (url.pathname === "/admin") {
-      return admin(request, env);
+      return admin(request, env, "goated:");
     }
 
+    // Existing publisher endpoint remains available for the original playlist.
     if (url.pathname === "/update" && request.method === "POST") {
-      if (request.headers.get("Authorization") !== "Bearer " + env.M3U_SECRET) {
-        return new Response("Unauthorized", { status: 401 });
-      }
+      return writeVideo(request, env, "video:");
+    }
 
-      const video = await request.json();
-      if (!video.id || !video.title || !video.stream_url ||
-          !video.stream_url.startsWith("https://")) {
-        return new Response("Invalid video data", { status: 400 });
-      }
-
-      await env.BOT2_M3U.put(
-        `video:${encodeURIComponent(String(video.id))}`,
-        JSON.stringify(video)
-      );
-
-      return Response.json({ success: true });
+    // New publisher endpoint writes only to GOATED.
+    if (url.pathname === "/update/goated" && request.method === "POST") {
+      return writeVideo(request, env, "goated:");
     }
 
     if (url.pathname === "/playlist.m3u" && request.method === "GET") {
-      const videos = await readM3U(env);
-      const output = ["#EXTM3U"];
+      return renderPlaylist(await readPlaylist(env, "video:"));
+    }
 
-      for (const video of videos) {
-        const title = String(video.title).replace(/[\r\n]/g, " ");
-        output.push(`#EXTINF:-1,${title}`);
-        output.push(video.stream_url);
-      }
-
-      return new Response(output.join("\n") + "\n", {
-        headers: { "Content-Type": "audio/x-mpegurl; charset=utf-8" },
-      });
+    if (url.pathname === "/goated.m3u" && request.method === "GET") {
+      return renderPlaylist(await readPlaylist(env, "goated:"));
     }
 
     return new Response("Not found", { status: 404 });

@@ -105,7 +105,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 	data := strings.TrimPrefix(string(q.Data), "adm_")
 	switch {
 	case data == "playlists":
-		return sendAdmin(ctx, chatID, "📂 GOATED playlists\nChoose a playlist to inspect:", playlistCategoryButtons("view_cat"))
+		return sendAdmin(ctx, chatID, "📂 M3U Playlist\nChoose a playlist to manage:", playlistCategoryButtons("view_cat"))
 	case strings.HasPrefix(data, "view_cat_"):
 		category := strings.TrimPrefix(data, "view_cat_")
 		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
@@ -145,9 +145,10 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		playlistSelection.Lock()
 		entries, ok := playlistSelection.entries[chatID]
 		current := playlistSelection.category[chatID]
+		if ok && current == category { playlistSelection.awaiting[chatID] = true; delete(playlistSelection.selected, chatID) }
 		playlistSelection.Unlock()
-		if !ok || current != category || len(entries) == 0 { return sendAdmin(ctx, chatID, "Playlist is empty or expired. Open Clean again.", adminMarkup([]tg.KeyboardButtonClass{adminButton("Clean playlists","clean_menu")})) }
-		return sendAdmin(ctx, chatID, fmt.Sprintf("✍️ Send the video numbers to delete from %s.\n\nExample: 1-2-8-10\n\nOnly those numbered entries will be deleted.", playlistCategoryName(category)), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Cancel","clean_menu")}))
+		if !ok || current != category || len(entries) == 0 { return sendAdmin(ctx, chatID, "Playlist is empty or expired. Open M3U Playlist again.", adminMarkup([]tg.KeyboardButtonClass{adminButton("Back","playlists")})) }
+		return sendAdmin(ctx, chatID, fmt.Sprintf("✍️ Send the content numbers to delete from %s.\\n\\nExample: 1-2-8-10\\n\\nNothing is deleted until you press Confirm.", playlistCategoryName(category)), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back","playlists")}))
 	case data == "clean_cancel":
 		playlistSelection.Lock()
 		delete(playlistSelection.selected, chatID)

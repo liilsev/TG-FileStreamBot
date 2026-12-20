@@ -16,7 +16,9 @@ async function admin(request, env, prefix) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
   if (request.method === "GET") {
-    const entries = await readPlaylist(env, prefix);
+    const category = new URL(request.url).searchParams.get("category");
+    let entries = await readPlaylist(env, prefix);
+    if (category) entries = entries.filter(entry => entry.category === category);
     return Response.json({ total_entries: entries.length, entries }, { headers: { "Cache-Control": "no-store" } });
   }
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -29,6 +31,13 @@ async function admin(request, env, prefix) {
     if (await env.BOT2_M3U.get(key) === null) return Response.json({ error: "not_found" }, { status: 404 });
     await env.BOT2_M3U.delete(key);
     return Response.json({ ok: true, deleted: id });
+  }
+  if (body.action === "clear_category") {
+    const category = body.category;
+    if (!["short_drama", "vod", "music"].includes(category)) return Response.json({ error: "invalid_category" }, { status: 400 });
+    const entries = (await readPlaylist(env, prefix)).filter(entry => entry.category === category);
+    await Promise.all(entries.map(entry => env.BOT2_M3U.delete(prefix + encodeURIComponent(String(entry.id)))));
+    return Response.json({ ok: true, deleted: entries.length, category });
   }
   if (body.action === "clear") {
     let cursor, deleted = 0;

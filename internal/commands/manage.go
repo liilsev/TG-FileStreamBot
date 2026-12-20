@@ -138,32 +138,10 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		playlistSelection.Unlock()
 		if !ok || current != category || len(entries) == 0 { return sendAdmin(ctx, chatID, "Playlist is empty or expired. Open Clean again.", adminMarkup([]tg.KeyboardButtonClass{adminButton("Clean playlists","clean_menu")})) }
 		return sendAdmin(ctx, chatID, fmt.Sprintf("✍️ Send the video numbers to delete from %s.\n\nExample: 1-2-8-10\n\nOnly those numbered entries will be deleted.", playlistCategoryName(category)), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Cancel","clean_menu")}))
-	case strings.HasPrefix(data, "clean_mode_telegram_"):
-		return sendAdmin(ctx, chatID, "⚠️ Telegram-file cleanup is not available yet: the playlist records do not contain the original Telegram chat/message IDs. Nothing was deleted from Telegram. Choose Playlist only instead.", adminMarkup(
-			[]tg.KeyboardButtonClass{adminButton("🧹 Playlist only","clean_mode_playlist_"+strings.TrimPrefix(data,"clean_mode_telegram_"))},
-			[]tg.KeyboardButtonClass{adminButton("⬅️ Back","clean_menu")}))
-	case strings.HasPrefix(data, "clean_mode_playlist_"):
-		category := strings.TrimPrefix(data, "clean_mode_playlist_")
-		if category != "short_drama" && category != "vod" && category != "music" && category != "all" { return sendAdmin(ctx, chatID, "Invalid category.", nil) }
-		rememberConfirmation("goated-clean:"+category)
-		label := map[string]string{"short_drama":"Short Drama","vod":"VOD","music":"Music","all":"ALL GOATED categories"}[category]
-		return sendAdmin(ctx, chatID, "⚠️ Confirm deleting "+label+" entries from GOATED playlists only? Original Telegram files will remain untouched.", adminMarkup(
-			[]tg.KeyboardButtonClass{adminButton("✅ CONFIRM CLEAN","clean_confirm_"+category)},
-			[]tg.KeyboardButtonClass{adminButton("Cancel","clean_menu")}))
-	case strings.HasPrefix(data, "clean_confirm_"):
-		category := strings.TrimPrefix(data, "clean_confirm_")
-		if category != "short_drama" && category != "vod" && category != "music" && category != "all" { return sendAdmin(ctx, chatID, "Invalid category.", nil) }
-		if !consumeConfirmation("goated-clean:"+category) { return sendAdmin(ctx, chatID, "Confirmation expired. Nothing was deleted.", adminMarkup([]tg.KeyboardButtonClass{adminButton("Cleanup menu","clean_menu")})) }
-		var err error
-		if category == "all" { err = m3uRequest(http.MethodPost, "clear", "", nil) } else { err = m3uCategoryClear(category) }
-		if err != nil { return sendAdmin(ctx, chatID, "❌ Cleanup failed: "+err.Error(), adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")})) }
-		return sendAdmin(ctx, chatID, "✅ Playlist cleanup completed for "+category+". Telegram files were not touched.", adminMarkup(
-			[]tg.KeyboardButtonClass{adminButton("Clean another category","clean_menu")},
-			[]tg.KeyboardButtonClass{adminButton("Home","home")}))
 	case data == "home":
 		return sendAdmin(ctx, chatID, "🛠 FileStreamBot Admin Panel", adminMarkup(
 			[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"),adminButton("📚 ReelRelay catalog","catalog")},
-			[]tg.KeyboardButtonClass{adminButton("📂 GOATED playlists","playlists"), adminButton("🧹 Clean GOATED playlists","clean_menu")},
+			[]tg.KeyboardButtonClass{adminButton("📂 GOATED playlists","playlists"), adminButton("🧹 Clean GOATED playlists","clean_menu")}))
 	case data == "m3u":
 		var result m3uResponse
 		if err:=m3uRequest(http.MethodGet,"","",&result); err!=nil { return sendAdmin(ctx,chatID,"M3U API error: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})) }
@@ -210,16 +188,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		id:=strings.TrimPrefix(data,"confirm_cat_"); if !consumeConfirmation("catalog-delete:"+id) {return sendAdmin(ctx,chatID,"Confirmation expired.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Catalog","catalog")}))}
 		if err:=catalogRequest(http.MethodPost,"delete",id,nil); err!=nil {return sendAdmin(ctx,chatID,"Delete failed: "+err.Error(),nil)}
 		return sendAdmin(ctx,chatID,"✅ Catalog video deleted.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Back to catalog","catalog"),adminButton("Home","home")}))
-	case strings.HasPrefix(data,"ask_"):
-		key:=strings.TrimPrefix(data,"ask_"); rememberConfirmation(key)
-		label:=map[string]string{"m3uclear":"all M3U links","catalogclear":"the entire ReelRelay catalog","clearboth":"both the M3U links and ReelRelay catalog"}[key]
-		return sendAdmin(ctx,chatID,"⚠️ Confirm clearing "+label+"?",adminMarkup([]tg.KeyboardButtonClass{adminButton("YES, CLEAR","confirm_"+key),adminButton("Cancel","home")}))
-	case strings.HasPrefix(data,"confirm_"):
-		key:=strings.TrimPrefix(data,"confirm_"); if !consumeConfirmation(key) {return sendAdmin(ctx,chatID,"Confirmation expired. Nothing was deleted.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")}))}
-		var err error
-		switch key {case "m3uclear":err=m3uRequest(http.MethodPost,"clear","",nil);case "catalogclear":err=catalogRequest(http.MethodPost,"clear","",nil);case "clearboth":err=m3uRequest(http.MethodPost,"clear","",nil);if err==nil {err=catalogRequest(http.MethodPost,"clear","",nil)}}
-		if err!=nil {return sendAdmin(ctx,chatID,"Clear failed: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")}))}
-		return sendAdmin(ctx,chatID,"✅ Cleanup completed.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")}))
+
 	}
 	return sendAdmin(ctx,chatID,"Unknown action.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")}))
 }

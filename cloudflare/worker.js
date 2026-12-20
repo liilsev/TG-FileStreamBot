@@ -96,7 +96,7 @@ function renderPlaylist(videos) {
       .replace(/["\r\n]/g, "");
 
     const logoAttribute = thumbnail ? ` tvg-logo="${thumbnail}"` : "";
-    output.push(`#EXTINF:-1${logoAttribute},${title}`);
+    output.push(`#EXTINF:-1${logoAttribute} title="${title}",${title}`);
     output.push(video.stream_url);
   }
 

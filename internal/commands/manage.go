@@ -46,20 +46,15 @@ var confirmations = struct {
 
 func (m *command) LoadManage(d dispatcher.Dispatcher) {
 	d.AddHandler(handlers.NewCommand("manage", managePanel))
+	d.AddHandler(handlers.NewMessage(filters.Message.Text, manageQuickButton))
 	d.AddHandler(handlers.NewCallbackQuery(filters.CallbackQuery.Prefix("adm_"), manageCallback))
 	d.AddHandler(handlers.NewCommand("catalog", manageCatalog))
 	d.AddHandler(handlers.NewCommand("catalogdelete", manageCatalogDelete))
 	d.AddHandler(handlers.NewCommand("catalogconfirm", manageCatalogConfirm))
-	d.AddHandler(handlers.NewCommand("catalogclear", manageCatalogClear))
-	d.AddHandler(handlers.NewCommand("catalogclearconfirm", manageCatalogClearConfirm))
-	d.AddHandler(handlers.NewCommand("m3u", manageM3U))
+		d.AddHandler(handlers.NewCommand("m3u", manageM3U))
 	d.AddHandler(handlers.NewCommand("m3udelete", manageM3UDelete))
 	d.AddHandler(handlers.NewCommand("m3uconfirm", manageM3UConfirm))
-	d.AddHandler(handlers.NewCommand("m3uclear", manageM3UClear))
-	d.AddHandler(handlers.NewCommand("m3uclearconfirm", manageM3UClearConfirm))
-	d.AddHandler(handlers.NewCommand("clearboth", manageClearBoth))
-	d.AddHandler(handlers.NewCommand("clearbothconfirm", manageClearBothConfirm))
-	m.log.Named("manage").Info("Loaded admin management commands")
+		m.log.Named("manage").Info("Loaded admin management commands")
 }
 
 func isManagementAdmin(u *ext.Update) bool {
@@ -87,11 +82,16 @@ func sendAdmin(ctx *ext.Context, chatID int64, text string, markup *tg.ReplyInli
 	_, err := ctx.SendMessage(chatID, &tg.MessagesSendMessageRequest{Message:text, ReplyMarkup:markup})
 	return err
 }
+func manageQuickButton(ctx *ext.Context, u *ext.Update) error {
+	if u == nil || u.EffectiveMessage == nil || u.EffectiveMessage.Message == nil { return nil }
+	if strings.TrimSpace(u.EffectiveMessage.Message.Message) != "Manage All Playlists" { return nil }
+	return managePanel(ctx, u)
+}
 func managePanel(ctx *ext.Context, u *ext.Update) error {
 	if !isManagementAdmin(u) { return dispatcher.EndGroups }
 	markup := adminMarkup(
-		[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"), adminButton("📚 ReelRelay catalog","catalog")},
-		[]tg.KeyboardButtonClass{adminButton("📂 GOATED playlists","playlists"), adminButton("🧹 Clean GOATED playlists","clean_menu")},
+		[]tg.KeyboardButtonClass{adminButton("📚 ReelRelay catalog","catalog")},
+		[]tg.KeyboardButtonClass{adminButton("📂 M3U Playlist","playlists")},
 	)
 	_, err := ctx.Reply(u, ext.ReplyTextString("🛠 FileStreamBot Admin Panel\nChoose what to manage:"), &ext.ReplyOpts{Markup:markup})
 	return err
@@ -111,12 +111,20 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
 		entries, err := getPlaylistCategory(category)
 		if err != nil { return sendAdmin(ctx, chatID, "❌ Could not load playlist: "+err.Error(), nil) }
-		body, markup := renderPlaylistEntries(entries, category, "view")
+		playlistSelection.Lock()
+		playlistSelection.entries[chatID] = entries
+		playlistSelection.category[chatID] = category
+		playlistSelection.awaiting[chatID] = false
+		delete(playlistSelection.selected, chatID)
+		playlistSelection.Unlock()
+		body, markup := renderPlaylistEntries(entries, category, "clean")
 		return sendAdmin(ctx, chatID, body, markup)
 	case data == "clean_menu":
 		playlistSelection.Lock()
 		delete(playlistSelection.entries, chatID)
 		delete(playlistSelection.category, chatID)
+		delete(playlistSelection.awaiting, chatID)
+		delete(playlistSelection.selected, chatID)
 		playlistSelection.Unlock()
 		return sendAdmin(ctx, chatID, "🧹 Clean GOATED playlists\nChoose a playlist:", playlistCategoryButtons("clean_cat"))
 	case strings.HasPrefix(data, "clean_cat_"):
@@ -127,6 +135,8 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		playlistSelection.Lock()
 		playlistSelection.entries[chatID] = entries
 		playlistSelection.category[chatID] = category
+		playlistSelection.awaiting[chatID] = false
+		delete(playlistSelection.selected, chatID)
 		playlistSelection.Unlock()
 		body, markup := renderPlaylistEntries(entries, category, "clean")
 		return sendAdmin(ctx, chatID, body, markup)
@@ -138,10 +148,45 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		playlistSelection.Unlock()
 		if !ok || current != category || len(entries) == 0 { return sendAdmin(ctx, chatID, "Playlist is empty or expired. Open Clean again.", adminMarkup([]tg.KeyboardButtonClass{adminButton("Clean playlists","clean_menu")})) }
 		return sendAdmin(ctx, chatID, fmt.Sprintf("✍️ Send the video numbers to delete from %s.\n\nExample: 1-2-8-10\n\nOnly those numbered entries will be deleted.", playlistCategoryName(category)), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Cancel","clean_menu")}))
+	case data == "clean_cancel":
+		playlistSelection.Lock()
+		delete(playlistSelection.selected, chatID)
+		playlistSelection.awaiting[chatID] = false
+		entries := playlistSelection.entries[chatID]
+		category := playlistSelection.category[chatID]
+		playlistSelection.Unlock()
+		body, markup := renderPlaylistEntries(entries, category, "clean")
+		return sendAdmin(ctx, chatID, "❎ Deletion cancelled.\\n\\n"+body, markup)
+	case data == "clean_confirm":
+		playlistSelection.Lock()
+		ids := append([]string(nil), playlistSelection.selected[chatID]...)
+		category := playlistSelection.category[chatID]
+		playlistSelection.Unlock()
+		if len(ids) == 0 { return sendAdmin(ctx, chatID, "No pending selection. Choose the playlist again.", playlistCategoryButtons("view_cat")) }
+		for i, id := range ids {
+			if err := m3uRequest(http.MethodPost, "delete", id, nil); err != nil {
+				playlistSelection.Lock()
+				delete(playlistSelection.selected, chatID)
+				delete(playlistSelection.entries, chatID)
+				delete(playlistSelection.category, chatID)
+				delete(playlistSelection.awaiting, chatID)
+				playlistSelection.Unlock()
+				return sendAdmin(ctx, chatID, fmt.Sprintf("❌ Delete stopped after %d of %d items: %v\\nReopen M3U Playlist to refresh the list.", i, len(ids), err), playlistCategoryButtons("view_cat"))
+			}
+		}
+		updated, err := getPlaylistCategory(category)
+		if err != nil { return sendAdmin(ctx, chatID, "✅ Deleted selected items, but could not refresh the playlist: "+err.Error(), playlistCategoryButtons("view_cat")) }
+		playlistSelection.Lock()
+		playlistSelection.entries[chatID] = updated
+		delete(playlistSelection.selected, chatID)
+		playlistSelection.awaiting[chatID] = false
+		playlistSelection.Unlock()
+		body, markup := renderPlaylistEntries(updated, category, "clean")
+		return sendAdmin(ctx, chatID, fmt.Sprintf("✅ Deleted %d item(s).\\n\\n", len(ids))+body, markup)
 	case data == "home":
 		return sendAdmin(ctx, chatID, "🛠 FileStreamBot Admin Panel", adminMarkup(
-			[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"),adminButton("📚 ReelRelay catalog","catalog")},
-			[]tg.KeyboardButtonClass{adminButton("📂 GOATED playlists","playlists"), adminButton("🧹 Clean GOATED playlists","clean_menu")}))
+			[]tg.KeyboardButtonClass{adminButton("📚 ReelRelay catalog","catalog")},
+			[]tg.KeyboardButtonClass{adminButton("📂 M3U Playlist","playlists")}))
 	case data == "m3u":
 		var result m3uResponse
 		if err:=m3uRequest(http.MethodGet,"","",&result); err!=nil { return sendAdmin(ctx,chatID,"M3U API error: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})) }
@@ -243,22 +288,6 @@ func catalogRequest(method, action, id string, target any) error {
 func m3uRequest(method, action, id string, target any) error {
 	return adminRequest(os.Getenv("M3U_ADMIN_URL"), os.Getenv("M3U_ADMIN_SECRET"), method, action, id, target)
 }
-func m3uCategoryClear(category string) error {
-	base := strings.TrimRight(os.Getenv("M3U_ADMIN_URL"), "/")
-	secret := os.Getenv("M3U_ADMIN_SECRET")
-	if base == "" || secret == "" { return fmt.Errorf("M3U admin URL and secret must be configured in Railway") }
-	payload, _ := json.Marshal(map[string]string{"action":"clear_category", "category":category})
-	req, err := http.NewRequest(http.MethodPost, base, bytes.NewReader(payload))
-	if err != nil { return err }
-	req.Header.Set("Authorization", "Bearer "+secret)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout:20*time.Second}).Do(req)
-	if err != nil { return err }
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 { return fmt.Errorf("admin API returned HTTP %d", resp.StatusCode) }
-	return nil
-}
-
 func pageNumber(u *ext.Update) int {
 	args := u.Args()
 	if len(args) == 0 { return 1 }
@@ -305,18 +334,6 @@ func manageCatalogConfirm(ctx *ext.Context, u *ext.Update) error {
 	if err := catalogRequest(http.MethodPost, "delete", id, nil); err != nil { return managementReply(ctx, u, "❌ Delete failed: "+err.Error()) }
 	return managementReply(ctx, u, "✅ Catalog entry deleted: "+id)
 }
-func manageCatalogClear(ctx *ext.Context, u *ext.Update) error {
-	if !isManagementAdmin(u) { return dispatcher.EndGroups }
-	rememberConfirmation("catalog-clear")
-	return managementReply(ctx, u, "⚠️ This deletes every ReelRelay catalog entry. Confirm with /catalogclearconfirm within 2 minutes.")
-}
-func manageCatalogClearConfirm(ctx *ext.Context, u *ext.Update) error {
-	if !isManagementAdmin(u) { return dispatcher.EndGroups }
-	if !consumeConfirmation("catalog-clear") { return managementReply(ctx, u, "❌ No pending catalog-clear confirmation, or it expired. Use /catalogclear first.") }
-	if err := catalogRequest(http.MethodPost, "clear", "", nil); err != nil { return managementReply(ctx, u, "❌ Catalog clear failed: "+err.Error()) }
-	return managementReply(ctx, u, "✅ ReelRelay catalog cleared.")
-}
-
 func manageM3U(ctx *ext.Context, u *ext.Update) error {
 	if !isManagementAdmin(u) { return dispatcher.EndGroups }
 	var result m3uResponse
@@ -352,27 +369,4 @@ func manageM3UConfirm(ctx *ext.Context, u *ext.Update) error {
 	if !consumeConfirmation("m3u-delete:"+id) { return managementReply(ctx, u, "❌ No matching pending confirmation, or it expired. Request again with /m3udelete "+id) }
 	if err := m3uRequest(http.MethodPost, "delete", id, nil); err != nil { return managementReply(ctx, u, "❌ M3U delete failed: "+err.Error()) }
 	return managementReply(ctx, u, "✅ M3U entry deleted: "+id)
-}
-func manageM3UClear(ctx *ext.Context, u *ext.Update) error {
-	if !isManagementAdmin(u) { return dispatcher.EndGroups }
-	rememberConfirmation("m3u-clear")
-	return managementReply(ctx, u, "⚠️ This deletes every saved M3U link. Confirm with /m3uclearconfirm within 2 minutes.")
-}
-func manageM3UClearConfirm(ctx *ext.Context, u *ext.Update) error {
-	if !isManagementAdmin(u) { return dispatcher.EndGroups }
-	if !consumeConfirmation("m3u-clear") { return managementReply(ctx, u, "❌ No pending M3U-clear confirmation, or it expired. Use /m3uclear first.") }
-	if err := m3uRequest(http.MethodPost, "clear", "", nil); err != nil { return managementReply(ctx, u, "❌ M3U clear failed: "+err.Error()) }
-	return managementReply(ctx, u, "✅ M3U list cleared.")
-}
-func manageClearBoth(ctx *ext.Context, u *ext.Update) error {
-	if !isManagementAdmin(u) { return dispatcher.EndGroups }
-	rememberConfirmation("clear-both")
-	return managementReply(ctx, u, "🚨 This deletes ALL saved M3U links AND the entire ReelRelay catalog. Confirm with /clearbothconfirm within 2 minutes.")
-}
-func manageClearBothConfirm(ctx *ext.Context, u *ext.Update) error {
-	if !isManagementAdmin(u) { return dispatcher.EndGroups }
-	if !consumeConfirmation("clear-both") { return managementReply(ctx, u, "❌ No pending clear-both confirmation, or it expired. Use /clearboth first.") }
-	if err := m3uRequest(http.MethodPost, "clear", "", nil); err != nil { return managementReply(ctx, u, "❌ M3U clear failed; catalog was not touched: "+err.Error()) }
-	if err := catalogRequest(http.MethodPost, "clear", "", nil); err != nil { return managementReply(ctx, u, "⚠️ M3U was cleared, but catalog clear failed: "+err.Error()) }
-	return managementReply(ctx, u, "✅ Both M3U links and ReelRelay catalog have been cleared.")
 }

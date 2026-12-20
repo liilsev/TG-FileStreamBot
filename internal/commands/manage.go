@@ -91,7 +91,7 @@ func managePanel(ctx *ext.Context, u *ext.Update) error {
 	if !isManagementAdmin(u) { return dispatcher.EndGroups }
 	markup := adminMarkup(
 		[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"), adminButton("📚 ReelRelay catalog","catalog")},
-		[]tg.KeyboardButtonClass{adminButton("🧹 Clean GOATED playlists","clean_menu")},
+		[]tg.KeyboardButtonClass{adminButton("📂 GOATED playlists","playlists"), adminButton("🧹 Clean GOATED playlists","clean_menu")},
 		[]tg.KeyboardButtonClass{adminButton("🧹 Clear M3U","ask_m3uclear"), adminButton("🧹 Clear catalog","ask_catalogclear")},
 		[]tg.KeyboardButtonClass{adminButton("🚨 Clear both","ask_clearboth")},
 	)
@@ -106,21 +106,36 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 	chatID := u.EffectiveChat().GetID()
 	data := strings.TrimPrefix(string(q.Data), "adm_")
 	switch {
+	case data == "playlists":
+		return sendAdmin(ctx, chatID, "📂 GOATED playlists\\nChoose a playlist to inspect:", playlistCategoryButtons("view_cat"))
+	case strings.HasPrefix(data, "view_cat_"):
+		category := strings.TrimPrefix(data, "view_cat_")
+		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
+		entries, err := getPlaylistCategory(category)
+		if err != nil { return sendAdmin(ctx, chatID, "❌ Could not load playlist: "+err.Error(), nil) }
+		body, markup := renderPlaylistEntries(entries, category, "view")
+		return sendAdmin(ctx, chatID, body, markup)
 	case data == "clean_menu":
-		return sendAdmin(ctx, chatID, "🧹 GOATED playlist cleanup\\nChoose a category:", adminMarkup(
-			[]tg.KeyboardButtonClass{adminButton("🎬 Short Drama","clean_cat_short_drama")},
-			[]tg.KeyboardButtonClass{adminButton("📽 VOD","clean_cat_vod")},
-			[]tg.KeyboardButtonClass{adminButton("🎵 Music","clean_cat_music")},
-			[]tg.KeyboardButtonClass{adminButton("🧹 All categories","clean_cat_all")},
-			[]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")}))
+		return sendAdmin(ctx, chatID, "🧹 Clean GOATED playlists\\nChoose a playlist:", playlistCategoryButtons("clean_cat"))
 	case strings.HasPrefix(data, "clean_cat_"):
 		category := strings.TrimPrefix(data, "clean_cat_")
-		if category != "short_drama" && category != "vod" && category != "music" && category != "all" { return sendAdmin(ctx, chatID, "Invalid category.", nil) }
-		label := map[string]string{"short_drama":"Short Drama","vod":"VOD","music":"Music","all":"ALL GOATED categories"}[category]
-		return sendAdmin(ctx, chatID, "Selected: "+label+"\\nChoose what to clean:", adminMarkup(
-			[]tg.KeyboardButtonClass{adminButton("🧹 Playlist only","clean_mode_playlist_"+category)},
-			[]tg.KeyboardButtonClass{adminButton("🗃 Telegram files","clean_mode_telegram_"+category)},
-			[]tg.KeyboardButtonClass{adminButton("⬅️ Back","clean_menu")}))
+		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
+		entries, err := getPlaylistCategory(category)
+		if err != nil { return sendAdmin(ctx, chatID, "❌ Could not load playlist: "+err.Error(), nil) }
+		playlistSelection.Lock()
+		playlistSelection.entries[chatID] = entries
+		playlistSelection.category[chatID] = category
+		playlistSelection.Unlock()
+		body, markup := renderPlaylistEntries(entries, category, "clean")
+		return sendAdmin(ctx, chatID, body, markup)
+	case strings.HasPrefix(data, "clean_delete_"):
+		category := strings.TrimPrefix(data, "clean_delete_")
+		playlistSelection.Lock()
+		entries, ok := playlistSelection.entries[chatID]
+		current := playlistSelection.category[chatID]
+		playlistSelection.Unlock()
+		if !ok || current != category || len(entries) == 0 { return sendAdmin(ctx, chatID, "Playlist is empty or expired. Open Clean again.", adminMarkup([]tg.KeyboardButtonClass{adminButton("Clean playlists","clean_menu")})) }
+		return sendAdmin(ctx, chatID, fmt.Sprintf("✍️ Send the video numbers to delete from %s.\\n\\nExample: 1-2-8-10\\n\\nOnly those numbered entries will be deleted.", playlistCategoryName(category)), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Cancel","clean_menu")}))
 	case strings.HasPrefix(data, "clean_mode_telegram_"):
 		return sendAdmin(ctx, chatID, "⚠️ Telegram-file cleanup is not available yet: the playlist records do not contain the original Telegram chat/message IDs. Nothing was deleted from Telegram. Choose Playlist only instead.", adminMarkup(
 			[]tg.KeyboardButtonClass{adminButton("🧹 Playlist only","clean_mode_playlist_"+strings.TrimPrefix(data,"clean_mode_telegram_"))},
@@ -146,7 +161,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 	case data == "home":
 		return sendAdmin(ctx, chatID, "🛠 FileStreamBot Admin Panel", adminMarkup(
 			[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"),adminButton("📚 ReelRelay catalog","catalog")},
-			[]tg.KeyboardButtonClass{adminButton("🧹 Clean GOATED playlists","clean_menu")},
+			[]tg.KeyboardButtonClass{adminButton("📂 GOATED playlists","playlists"), adminButton("🧹 Clean GOATED playlists","clean_menu")},
 			[]tg.KeyboardButtonClass{adminButton("🧹 Clear M3U","ask_m3uclear"),adminButton("🧹 Clear catalog","ask_catalogclear")},
 			[]tg.KeyboardButtonClass{adminButton("🚨 Clear both","ask_clearboth")}))
 	case data == "m3u":

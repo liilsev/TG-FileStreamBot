@@ -86,6 +86,13 @@ async function writeVideo(request, env, prefix) {
   return Response.json({ success: true });
 }
 
+function m3uAttribute(value) {
+  return String(value ?? "")
+    .replace(/[\r\n]/g, " ")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;");
+}
+
 function renderPlaylist(videos) {
   const output = ["#EXTM3U"];
 
@@ -94,9 +101,15 @@ function renderPlaylist(videos) {
     const thumbnail = String(video.thumbnail || video.poster || video.tvg_logo || "")
       .trim()
       .replace(/["\r\n]/g, "");
+    const description = m3uAttribute(video.description || "");
+    const fileName = m3uAttribute(video.file_name || "");
+    const mimeType = m3uAttribute(video.mime_type || "");
+    const fileSize = Number(video.file_size || 0);
 
-    const logoAttribute = thumbnail ? ` tvg-logo="${thumbnail}"` : "";
-    output.push(`#EXTINF:-1${logoAttribute} title="${title}",${title}`);
+    const logoAttribute = thumbnail ? \` tvg-logo="\${m3uAttribute(thumbnail)}"\` : "";
+    const detailAttributes =
+      \` group-title="GOATED Movies" title="\${m3uAttribute(title)}" description="\${description}" file-name="\${fileName}" file-size="\${fileSize}" mime-type="\${mimeType}"\`;
+    output.push(\`#EXTINF:-1\${logoAttribute}\${detailAttributes},\${title}\`);
     output.push(video.stream_url);
   }
 

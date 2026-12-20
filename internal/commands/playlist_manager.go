@@ -78,7 +78,7 @@ func renderPlaylistEntries(entries []m3uEntry, category, mode string) (string, *
 		b.WriteString("\nChoose Delete to select video numbers, or go back.")
 		return b.String(), adminMarkup(
 			[]tg.KeyboardButtonClass{adminButton("🗑 Delete selected videos", "clean_delete_"+category)},
-			[]tg.KeyboardButtonClass{adminButton("⬅️ Back", "clean_menu")},
+			[]tg.KeyboardButtonClass{adminButton("⬅️ Back", "playlists")},
 		)
 	}
 	return b.String(), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back", "playlists")})

@@ -89,7 +89,12 @@ export default {
     if (url.pathname === "/update" && request.method === "POST") return writeVideo(request, env, "video:");
     if (url.pathname === "/update/goated" && request.method === "POST") return writeVideo(request, env, "goated:");
     if (url.pathname === "/playlist.m3u" && request.method === "GET") return renderPlaylist(await readPlaylist(env, "video:"), "GOATED Movies");
-    if (url.pathname === "/goated.m3u" && request.method === "GET") return renderPlaylist(await readPlaylist(env, "goated:"), "GOATED");
+    if (url.pathname === "/goated.m3u" && request.method === "GET") {
+      const all = await readPlaylist(env, "goated:");
+      // The established GOATED feed is the Short Drama feed; retain uncategorized legacy entries.
+      const shortDrama = all.filter(video => video.category === "short_drama" || !video.category);
+      return renderPlaylist(shortDrama, "GOATED Short Drama");
+    }
     if (request.method === "GET" && ["/short-drama.m3u", "/vod.m3u", "/music.m3u"].includes(url.pathname)) {
       const all = await readPlaylist(env, "goated:");
       const category = url.pathname === "/short-drama.m3u" ? "short_drama" : url.pathname === "/vod.m3u" ? "vod" : "music";

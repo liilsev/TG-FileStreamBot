@@ -12,7 +12,6 @@ import (
 	"github.com/celestix/gotgproto/ext"
 	"github.com/celestix/gotgproto/storage"
 	"github.com/celestix/gotgproto/types"
-	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/tg"
 )
 
@@ -25,7 +24,7 @@ func (m *command) LoadStream(dispatcher dispatcher.Dispatcher) {
 }
 
 func supportedMediaFilter(m *types.Message) (bool, error) {
-	if not := m.Media == nil; not {
+	if m.Media == nil {
 		return false, dispatcher.EndGroups
 	}
 	switch m.Media.(type) {
@@ -37,6 +36,40 @@ func supportedMediaFilter(m *types.Message) (bool, error) {
 		return false, dispatcher.EndGroups
 	default:
 		return false, nil
+	}
+}
+
+func humanFileSize(size int64) string {
+	if size <= 0 {
+		return "Unknown"
+	}
+	const unit = int64(1024)
+	if size < unit {
+		return fmt.Sprintf("%d B", size)
+	}
+	div, exp := unit, 0
+	for n := size / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.2f %ciB", float64(size)/float64(div), "KMGTPE"[exp])
+}
+
+func mediaKind(mimeType string) string {
+	switch {
+	case strings.HasPrefix(mimeType, "video/"):
+		return "Video"
+	case strings.HasPrefix(mimeType, "audio/"):
+		return "Audio"
+	case strings.Contains(mimeType, "pdf"):
+		return "PDF document"
+	case strings.HasPrefix(mimeType, "image/"):
+		return "Image"
+	default:
+		if mimeType == "" {
+			return "Media file"
+		}
+		return mimeType
 	}
 }
 
@@ -95,31 +128,38 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 	fullHash := utils.PackFile(file.FileName, file.FileSize, file.MimeType, file.ID)
 	hash := utils.GetShortHash(fullHash)
 	link := fmt.Sprintf("%s/stream/%d?hash=%s", config.ValueOf.Host, messageID, hash)
-	text := styling.Code(link)
+
+	name := strings.TrimSpace(file.FileName)
+	if name == "" {
+		name = "Telegram media"
+	}
+	info := fmt.Sprintf(
+		"🎬 %s\n\n📄 Name: %s\n💾 Size: %s\n📁 Type: %s\n\nYour streaming link is ready.",
+		mediaKind(file.MimeType),
+		name,
+		humanFileSize(file.FileSize),
+		mediaKind(file.MimeType),
+	)
+
 	row := tg.KeyboardButtonRow{
 		Buttons: []tg.KeyboardButtonClass{
 			&tg.KeyboardButtonURL{
-				Text: "Download",
-				URL:  link + "&d=true",
+				Text: "▶️ Watch / Stream",
+				URL:  link,
 			},
 		},
-	}
-	if strings.Contains(file.MimeType, "video") || strings.Contains(file.MimeType, "audio") || strings.Contains(file.MimeType, "pdf") {
-		row.Buttons = append(row.Buttons, &tg.KeyboardButtonURL{
-			Text: "Stream",
-			URL:  link,
-		})
 	}
 	markup := &tg.ReplyInlineMarkup{Rows: []tg.KeyboardButtonRow{row}}
 	opts := &ext.ReplyOpts{
 		Markup:           markup,
-		NoWebpage:        false,
+		NoWebpage:        true,
 		ReplyToMessageId: u.EffectiveMessage.ID,
 	}
 	if strings.Contains(link, "http://localhost") {
 		opts.Markup = nil
+		info += "\n\n" + link
 	}
-	_, err = ctx.Reply(u, ext.ReplyTextStyledText(text), opts)
+	_, err = ctx.Reply(u, ext.ReplyTextString(info), opts)
 	if err != nil {
 		utils.Logger.Sugar().Error(err)
 		ctx.Reply(u, ext.ReplyTextString(fmt.Sprintf("Error - %s", err.Error())), nil)

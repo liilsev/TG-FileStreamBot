@@ -17,6 +17,7 @@ type entry struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	StreamURL string `json:"stream_url"`
+	Thumbnail string `json:"thumbnail"`
 }
 
 func ExtractVideoID(caption string) string {
@@ -41,7 +42,8 @@ func Publish(id, title, streamURL string) error {
 		return fmt.Errorf("invalid M3U entry")
 	}
 
-	payload, err := json.Marshal(entry{ID: id, Title: title, StreamURL: streamURL})
+	thumbnail := fmt.Sprintf("https://i.ytimg.com/vi_webp/%s/maxresdefault.webp", id)
+	payload, err := json.Marshal(entry{ID: id, Title: title, StreamURL: streamURL, Thumbnail: thumbnail})
 	if err != nil {
 		return err
 	}

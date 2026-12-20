@@ -40,6 +40,8 @@ func ExtractCategory(caption string) string {
 		value := strings.ToLower(strings.TrimSpace(match[1]))
 		value = strings.NewReplacer("_", " ", "-", " ").Replace(value)
 		switch {
+		case value == "series short drama" || value == "series shortdrama" || value == "series drama":
+			return "series_short_drama"
 		case value == "short drama" || value == "drama" || value == "shortdrama":
 			return "short_drama"
 		case value == "vod" || value == "movie" || value == "movies" || value == "series" || value == "tv series":
@@ -51,6 +53,8 @@ func ExtractCategory(caption string) string {
 
 	lower := strings.ToLower(caption)
 	switch {
+	case regexp.MustCompile(`(?i)#(?:series[_ -]?short[_ -]?drama|series[_ -]?drama)\b`).MatchString(lower):
+		return "series_short_drama"
 	case regexp.MustCompile(`(?i)#(?:short[_ -]?drama|drama)\b`).MatchString(lower),
 		strings.Contains(caption, "#شورت_دراما"), strings.Contains(caption, "#دراما"):
 		return "short_drama"
@@ -73,7 +77,7 @@ func Publish(id, title, category, description, streamURL, fileName string, fileS
 	if id == "" || title == "" || !strings.HasPrefix(streamURL, "https://") {
 		return fmt.Errorf("invalid M3U entry")
 	}
-	if category != "short_drama" && category != "vod" && category != "music" {
+	if category != "short_drama" && category != "series_short_drama" && category != "vod" && category != "music" {
 		return fmt.Errorf("unsupported video category %q", category)
 	}
 

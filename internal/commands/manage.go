@@ -89,11 +89,7 @@ func manageQuickButton(ctx *ext.Context, u *ext.Update) error {
 }
 func managePanel(ctx *ext.Context, u *ext.Update) error {
 	if !isManagementAdmin(u) { return dispatcher.EndGroups }
-	markup := adminMarkup(
-		[]tg.KeyboardButtonClass{adminButton("📚 ReelRelay catalog","catalog")},
-		[]tg.KeyboardButtonClass{adminButton("📂 M3U Playlist","playlists")},
-	)
-	_, err := ctx.Reply(u, ext.ReplyTextString("🛠 FileStreamBot Admin Panel\nChoose what to manage:"), &ext.ReplyOpts{Markup:markup})
+	_, err := ctx.Reply(u, ext.ReplyTextString("📂 Manage playlists\nChoose a playlist:"), &ext.ReplyOpts{Markup:playlistCategoryButtons("view_cat")})
 	return err
 }
 func manageCallback(ctx *ext.Context, u *ext.Update) error {
@@ -126,7 +122,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		delete(playlistSelection.awaiting, chatID)
 		delete(playlistSelection.selected, chatID)
 		playlistSelection.Unlock()
-		return sendAdmin(ctx, chatID, "🧹 Clean GOATED playlists\nChoose a playlist:", playlistCategoryButtons("clean_cat"))
+		return sendAdmin(ctx, chatID, "📂 Choose a playlist:", playlistCategoryButtons("view_cat"))
 	case strings.HasPrefix(data, "clean_cat_"):
 		category := strings.TrimPrefix(data, "clean_cat_")
 		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }

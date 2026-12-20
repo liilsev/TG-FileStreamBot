@@ -166,6 +166,7 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 						title = strings.TrimSpace(title[:i])
 					}
 				}
+			}
 			if title == "" {
 				title = strings.TrimSpace(file.FileName)
 			}

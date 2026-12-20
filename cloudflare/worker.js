@@ -6,19 +6,19 @@ export interface Env {
 
 type Video = { id: string; title: string; stream_url: string };
 
-async function readM3U(env: Env): Promise<Video[]> {
+async function readM3U(env) {
   const videos: Video[] = [];
   let cursor: string | undefined;
   do {
     const page = await env.BOT2_M3U.list({ prefix: "video:", cursor });
-    const values = await Promise.all(page.keys.map(key => env.BOT2_M3U.get<Video>(key.name, "json")));
-    videos.push(...values.filter((value): value is Video => Boolean(value)));
+    const values = await Promise.all(page.keys.map(key => env.BOT2_M3U.get(key.name, "json")));
+    videos.push(...values.filter(Boolean));
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
   return videos;
 }
 
-async function admin(request: Request, env: Env): Promise<Response> {
+async function admin(request, env) {
   const secret = env.M3U_ADMIN_SECRET || "";
   if (!secret || request.headers.get("Authorization") !== "Bearer " + secret) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -35,9 +35,9 @@ async function admin(request: Request, env: Env): Promise<Response> {
     return new Response("Method not allowed", { status: 405 });
   }
 
-  let body: { action?: string; id?: string };
+  let body;
   try {
-    body = await request.json() as { action?: string; id?: string };
+    body = await request.json();
   } catch {
     return Response.json({ error: "bad_json" }, { status: 400 });
   }
@@ -68,7 +68,7 @@ async function admin(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request, env) {
     const url = new URL(request.url);
 
     if (url.pathname === "/" && request.method === "GET") {
@@ -84,7 +84,7 @@ export default {
         return new Response("Unauthorized", { status: 401 });
       }
 
-      const video = await request.json() as Video;
+      const video = await request.json();
       if (!video.id || !video.title || !video.stream_url ||
           !video.stream_url.startsWith("https://")) {
         return new Response("Invalid video data", { status: 400 });

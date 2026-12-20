@@ -13,6 +13,7 @@ async function readPlaylist(env, prefix) {
 function normalizeGoatedCategory(value) {
   const normalized = String(value || "").trim().toLowerCase().replace(/[ -]+/g, "_");
   if (!normalized) return "short_drama"; // Legacy records stay in the established Short Drama feed.
+  if (["series_short_drama", "series_drama", "series_shortdrama"].includes(normalized)) return "series_short_drama";
   if (["short_drama", "drama", "shorts", "short_series"].includes(normalized)) return "short_drama";
   if (["vod", "movie", "movies", "films", "film"].includes(normalized)) return "vod";
   if (["music", "audio", "songs", "song"].includes(normalized)) return "music";
@@ -43,7 +44,7 @@ async function admin(request, env, prefix) {
   }
   if (body.action === "clear_category") {
     const category = body.category;
-    if (!["short_drama", "vod", "music"].includes(category)) return Response.json({ error: "invalid_category" }, { status: 400 });
+    if (!["short_drama", "series_short_drama", "vod", "music"].includes(category)) return Response.json({ error: "invalid_category" }, { status: 400 });
     const entries = (await readPlaylist(env, prefix)).filter(entry => normalizeGoatedCategory(entry.category) === normalizeGoatedCategory(category));
     await Promise.all(entries.map(entry => env.BOT2_M3U.delete(prefix + encodeURIComponent(String(entry.id)))));
     return Response.json({ ok: true, deleted: entries.length, category });
@@ -113,12 +114,12 @@ export default {
       const shortDrama = all.filter(video => normalizeGoatedCategory(video.category) === "short_drama");
       return renderPlaylist(shortDrama, "GOATED Short Drama");
     }
-    if (request.method === "GET" && ["/short-drama.m3u", "/vod.m3u", "/music.m3u"].includes(url.pathname)) {
+    if (request.method === "GET" && ["/short-drama.m3u", "/series-short-drama.m3u", "/vod.m3u", "/music.m3u"].includes(url.pathname)) {
       const all = await readPlaylist(env, "goated:");
-      const category = url.pathname === "/short-drama.m3u" ? "short_drama" : url.pathname === "/vod.m3u" ? "vod" : "music";
+      const category = url.pathname === "/short-drama.m3u" ? "short_drama" : url.pathname === "/series-short-drama.m3u" ? "series_short_drama" : url.pathname === "/vod.m3u" ? "vod" : "music";
       // Entries created before category support remain visible in the legacy Short Drama feed.
       const filtered = all.filter(video => normalizeGoatedCategory(video.category) === category);
-      const group = category === "short_drama" ? "GOATED Short Drama" : category === "vod" ? "GOATED VOD" : "GOATED Music";
+      const group = category === "short_drama" ? "GOATED Short Drama" : category === "series_short_drama" ? "GOATED Series Short Drama" : category === "vod" ? "GOATED VOD" : "GOATED Music";
       return renderPlaylist(filtered, group);
     }
     if (url.pathname === "/goated.json" && request.method === "GET") {

@@ -113,9 +113,27 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		var result m3uResponse
 		if err:=m3uRequest(http.MethodGet,"","",&result); err!=nil { return sendAdmin(ctx,chatID,"M3U API error: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})) }
 		rows:=[][]tg.KeyboardButtonClass{}
-		for _,e:=range result.Entries { title:=e.Title; if title=="" {title=e.ID}; if len(title)>32 {title=title[:32]}; rows=append(rows,[]tg.KeyboardButtonClass{adminButton("🗑 "+title,"del_m3u_"+e.ID)}) }
+		var details strings.Builder
+		fmt.Fprintf(&details, "📺 Saved M3U links · %d entries\\n\\n", len(result.Entries))
+		const pageSize = 10
+		for i, e := range result.Entries {
+			title := strings.TrimSpace(e.Title)
+			if title == "" { title = e.ID }
+			if i < pageSize {
+				fmt.Fprintf(&details, "%d. %s\\nID: %s\\n", i+1, title, e.ID)
+				if e.StreamURL != "" { fmt.Fprintf(&details, "Stream: %s\\n", e.StreamURL) }
+				details.WriteString("\\n")
+			}
+			buttonTitle := title
+			if len(buttonTitle) > 32 { buttonTitle = buttonTitle[:32] }
+			rows = append(rows, []tg.KeyboardButtonClass{adminButton("🗑 "+buttonTitle, "del_m3u_"+e.ID)})
+		}
+		if len(result.Entries) > pageSize {
+			fmt.Fprintf(&details, "Showing first %d entries. Use /m3u 2 for the next page.\\n", pageSize)
+		}
+		details.WriteString("Tap a delete button below to remove an entry.")
 		rows=append(rows,[]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})
-		return sendAdmin(ctx,chatID,fmt.Sprintf("📺 M3U entries: %d\nTap an entry to delete it.",len(result.Entries)),adminMarkup(rows...))
+		return sendAdmin(ctx,chatID,details.String(),adminMarkup(rows...))
 	case data == "catalog":
 		var result catalogResponse
 		if err:=catalogRequest(http.MethodGet,"","",&result); err!=nil { return sendAdmin(ctx,chatID,"Catalog API error: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})) }

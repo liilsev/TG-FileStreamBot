@@ -107,7 +107,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 	data := strings.TrimPrefix(string(q.Data), "adm_")
 	switch {
 	case data == "playlists":
-		return sendAdmin(ctx, chatID, "📂 GOATED playlists\\nChoose a playlist to inspect:", playlistCategoryButtons("view_cat"))
+		return sendAdmin(ctx, chatID, "📂 GOATED playlists\nChoose a playlist to inspect:", playlistCategoryButtons("view_cat"))
 	case strings.HasPrefix(data, "view_cat_"):
 		category := strings.TrimPrefix(data, "view_cat_")
 		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
@@ -116,7 +116,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		body, markup := renderPlaylistEntries(entries, category, "view")
 		return sendAdmin(ctx, chatID, body, markup)
 	case data == "clean_menu":
-		return sendAdmin(ctx, chatID, "🧹 Clean GOATED playlists\\nChoose a playlist:", playlistCategoryButtons("clean_cat"))
+		return sendAdmin(ctx, chatID, "🧹 Clean GOATED playlists\nChoose a playlist:", playlistCategoryButtons("clean_cat"))
 	case strings.HasPrefix(data, "clean_cat_"):
 		category := strings.TrimPrefix(data, "clean_cat_")
 		if category != "short_drama" && category != "vod" && category != "music" { return sendAdmin(ctx, chatID, "Invalid playlist.", nil) }
@@ -135,7 +135,7 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		current := playlistSelection.category[chatID]
 		playlistSelection.Unlock()
 		if !ok || current != category || len(entries) == 0 { return sendAdmin(ctx, chatID, "Playlist is empty or expired. Open Clean again.", adminMarkup([]tg.KeyboardButtonClass{adminButton("Clean playlists","clean_menu")})) }
-		return sendAdmin(ctx, chatID, fmt.Sprintf("✍️ Send the video numbers to delete from %s.\\n\\nExample: 1-2-8-10\\n\\nOnly those numbered entries will be deleted.", playlistCategoryName(category)), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Cancel","clean_menu")}))
+		return sendAdmin(ctx, chatID, fmt.Sprintf("✍️ Send the video numbers to delete from %s.\n\nExample: 1-2-8-10\n\nOnly those numbered entries will be deleted.", playlistCategoryName(category)), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Cancel","clean_menu")}))
 	case strings.HasPrefix(data, "clean_mode_telegram_"):
 		return sendAdmin(ctx, chatID, "⚠️ Telegram-file cleanup is not available yet: the playlist records do not contain the original Telegram chat/message IDs. Nothing was deleted from Telegram. Choose Playlist only instead.", adminMarkup(
 			[]tg.KeyboardButtonClass{adminButton("🧹 Playlist only","clean_mode_playlist_"+strings.TrimPrefix(data,"clean_mode_telegram_"))},

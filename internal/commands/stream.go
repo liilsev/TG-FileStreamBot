@@ -22,10 +22,8 @@ import (
 func (m *command) LoadStream(dispatcher dispatcher.Dispatcher) {
 	log := m.log.Named("start")
 	defer log.Sugar().Info("Loaded")
-	dispatcher.AddHandler(
-		handlers.NewMessage(nil, sendLink),
-		handlers.NewCallbackQuery(filters.CallbackQuery.Prefix("upl_"), chooseUploadPlaylist),
-	)
+	dispatcher.AddHandler(handlers.NewMessage(nil, sendLink))
+	dispatcher.AddHandler(handlers.NewCallbackQuery(filters.CallbackQuery.Prefix("upl_"), chooseUploadPlaylist))
 }
 
 func supportedMediaFilter(m *types.Message) (bool, error) {

@@ -75,11 +75,20 @@ func renderPlaylistEntries(entries []m3uEntry, category, mode string) (string, *
 		}
 	}
 	if mode == "clean" {
-		b.WriteString("\nChoose Delete to select video numbers, or go back.")
-		return b.String(), adminMarkup(
-			[]tg.KeyboardButtonClass{adminButton("🗑 Delete selected videos", "clean_delete_"+category)},
-			[]tg.KeyboardButtonClass{adminButton("⬅️ Back", "playlists")},
-		)
+		b.WriteString("\nTap a video's Delete button, use Delete Selected for numbered selection, or Clean All to empty this playlist.")
+		rows := make([][]tg.KeyboardButtonClass, 0, len(entries)+4)
+		for i, entry := range entries {
+			title := strings.TrimSpace(entry.Title)
+			if title == "" { title = entry.ID }
+			if len(title) > 28 { title = title[:28] }
+			rows = append(rows, []tg.KeyboardButtonClass{adminButton(fmt.Sprintf("🗑 Delete %d · %s", i+1, title), "playlist_del_"+category+"_"+entry.ID)})
+		}
+		if len(entries) > 0 {
+			rows = append(rows, []tg.KeyboardButtonClass{adminButton("🧹 Clean All", "clean_all_"+category)})
+			rows = append(rows, []tg.KeyboardButtonClass{adminButton("🗑 Delete Selected", "clean_delete_"+category)})
+		}
+		rows = append(rows, []tg.KeyboardButtonClass{adminButton("⬅️ Back", "playlists")})
+		return b.String(), adminMarkup(rows...)
 	}
 	return b.String(), adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back", "playlists")})
 }

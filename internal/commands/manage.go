@@ -14,7 +14,9 @@ import (
 
 	"github.com/celestix/gotgproto/dispatcher"
 	"github.com/celestix/gotgproto/dispatcher/handlers"
+	"github.com/celestix/gotgproto/dispatcher/handlers/filters"
 	"github.com/celestix/gotgproto/ext"
+	"github.com/gotd/td/tg"
 )
 
 const managementAdminID int64 = 6249293492
@@ -43,6 +45,7 @@ var confirmations = struct {
 
 func (m *command) LoadManage(d dispatcher.Dispatcher) {
 	d.AddHandler(handlers.NewCommand("manage", managePanel))
+	d.AddHandler(handlers.NewCallbackQuery(filters.CallbackQuery.Prefix("adm_"), manageCallback))
 	d.AddHandler(handlers.NewCommand("catalog", manageCatalog))
 	d.AddHandler(handlers.NewCommand("catalogdelete", manageCatalogDelete))
 	d.AddHandler(handlers.NewCommand("catalogconfirm", manageCatalogConfirm))
@@ -71,9 +74,81 @@ func managementReply(ctx *ext.Context, u *ext.Update, message string) error {
 	return nil
 }
 
+func adminMarkup(rows ...[]tg.KeyboardButtonClass) *tg.ReplyInlineMarkup {
+	markup := &tg.ReplyInlineMarkup{}
+	for _, buttons := range rows { markup.Rows = append(markup.Rows, tg.KeyboardButtonRow{Buttons: buttons}) }
+	return markup
+}
+func adminButton(label, data string) tg.KeyboardButtonClass {
+	return &tg.KeyboardButtonCallback{Text: label, Data: []byte("adm_" + data)}
+}
+func sendAdmin(ctx *ext.Context, chatID int64, text string, markup *tg.ReplyInlineMarkup) error {
+	_, err := ctx.SendMessage(chatID, &tg.MessagesSendMessageRequest{Message:text, ReplyMarkup:markup})
+	return err
+}
 func managePanel(ctx *ext.Context, u *ext.Update) error {
 	if !isManagementAdmin(u) { return dispatcher.EndGroups }
-	return managementReply(ctx, u, "🛠 FileStreamBot admin panel\n\n📚 /catalog — browse ReelRelay catalog\n🗑 /catalogdelete ID — request video deletion\n🧹 /catalogclear — request catalog clear\n\n📺 /m3u — browse saved M3U links\n🗑 /m3udelete ID — request link deletion\n🧹 /m3uclear — request M3U clear\n⚠️ /clearboth — request clearing both stores\n\nDestructive actions require a matching confirmation command within 2 minutes.")
+	markup := adminMarkup(
+		[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"), adminButton("📚 ReelRelay catalog","catalog")},
+		[]tg.KeyboardButtonClass{adminButton("🧹 Clear M3U","ask_m3uclear"), adminButton("🧹 Clear catalog","ask_catalogclear")},
+		[]tg.KeyboardButtonClass{adminButton("🚨 Clear both","ask_clearboth")},
+	)
+	_, err := ctx.Reply(u, ext.ReplyTextString("🛠 FileStreamBot Admin Panel\nChoose what to manage:"), &ext.ReplyOpts{Markup:markup})
+	return err
+}
+func manageCallback(ctx *ext.Context, u *ext.Update) error {
+	if !isManagementAdmin(u) { return dispatcher.EndGroups }
+	q := u.CallbackQuery
+	if q == nil { return nil }
+	_, _ = ctx.AnswerCallback(&tg.MessagesSetBotCallbackAnswerRequest{QueryID:q.QueryID})
+	chatID := u.EffectiveChat().GetID()
+	data := strings.TrimPrefix(string(q.Data), "adm_")
+	switch {
+	case data == "home":
+		return sendAdmin(ctx, chatID, "🛠 FileStreamBot Admin Panel", adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("📺 M3U links","m3u"),adminButton("📚 ReelRelay catalog","catalog")},
+			[]tg.KeyboardButtonClass{adminButton("🧹 Clear M3U","ask_m3uclear"),adminButton("🧹 Clear catalog","ask_catalogclear")},
+			[]tg.KeyboardButtonClass{adminButton("🚨 Clear both","ask_clearboth")}))
+	case data == "m3u":
+		var result m3uResponse
+		if err:=m3uRequest(http.MethodGet,"","",&result); err!=nil { return sendAdmin(ctx,chatID,"M3U API error: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})) }
+		rows:=[][]tg.KeyboardButtonClass{}
+		for _,e:=range result.Entries { title:=e.Title; if title=="" {title=e.ID}; if len(title)>32 {title=title[:32]}; rows=append(rows,[]tg.KeyboardButtonClass{adminButton("🗑 "+title,"del_m3u_"+e.ID)}) }
+		rows=append(rows,[]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})
+		return sendAdmin(ctx,chatID,fmt.Sprintf("📺 M3U entries: %d\nTap an entry to delete it.",len(result.Entries)),adminMarkup(rows...))
+	case data == "catalog":
+		var result catalogResponse
+		if err:=catalogRequest(http.MethodGet,"","",&result); err!=nil { return sendAdmin(ctx,chatID,"Catalog API error: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})) }
+		rows:=[][]tg.KeyboardButtonClass{}
+		for _,v:=range result.Videos { title:=v.Title; if title=="" {title=v.ID}; if len(title)>32 {title=title[:32]}; rows=append(rows,[]tg.KeyboardButtonClass{adminButton("🗑 "+title,"del_cat_"+v.ID)}) }
+		rows=append(rows,[]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})
+		return sendAdmin(ctx,chatID,fmt.Sprintf("📚 Catalog videos: %d\nTap an entry to delete it.",len(result.Videos)),adminMarkup(rows...))
+	case strings.HasPrefix(data,"del_m3u_"):
+		id:=strings.TrimPrefix(data,"del_m3u_"); rememberConfirmation("m3u-delete:"+id)
+		return sendAdmin(ctx,chatID,"⚠️ Delete this M3U entry? This cannot be undone.",adminMarkup([]tg.KeyboardButtonClass{adminButton("✅ Confirm delete","confirm_m3u_"+id),adminButton("Cancel","m3u")}))
+	case strings.HasPrefix(data,"confirm_m3u_"):
+		id:=strings.TrimPrefix(data,"confirm_m3u_"); if !consumeConfirmation("m3u-delete:"+id) { return sendAdmin(ctx,chatID,"Confirmation expired. Reopen M3U list.",adminMarkup([]tg.KeyboardButtonClass{adminButton("M3U","m3u")})) }
+		if err:=m3uRequest(http.MethodPost,"delete",id,nil); err!=nil {return sendAdmin(ctx,chatID,"Delete failed: "+err.Error(),nil)}
+		return sendAdmin(ctx,chatID,"✅ M3U entry deleted.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Back to M3U","m3u"),adminButton("Home","home")}))
+	case strings.HasPrefix(data,"del_cat_"):
+		id:=strings.TrimPrefix(data,"del_cat_"); rememberConfirmation("catalog-delete:"+id)
+		return sendAdmin(ctx,chatID,"⚠️ Delete this catalog video?",adminMarkup([]tg.KeyboardButtonClass{adminButton("✅ Confirm delete","confirm_cat_"+id),adminButton("Cancel","catalog")}))
+	case strings.HasPrefix(data,"confirm_cat_"):
+		id:=strings.TrimPrefix(data,"confirm_cat_"); if !consumeConfirmation("catalog-delete:"+id) {return sendAdmin(ctx,chatID,"Confirmation expired.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Catalog","catalog")}))}
+		if err:=catalogRequest(http.MethodPost,"delete",id,nil); err!=nil {return sendAdmin(ctx,chatID,"Delete failed: "+err.Error(),nil)}
+		return sendAdmin(ctx,chatID,"✅ Catalog video deleted.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Back to catalog","catalog"),adminButton("Home","home")}))
+	case strings.HasPrefix(data,"ask_"):
+		key:=strings.TrimPrefix(data,"ask_"); rememberConfirmation(key)
+		label:=map[string]string{"m3uclear":"all M3U links","catalogclear":"the entire ReelRelay catalog","clearboth":"both the M3U links and ReelRelay catalog"}[key]
+		return sendAdmin(ctx,chatID,"⚠️ Confirm clearing "+label+"?",adminMarkup([]tg.KeyboardButtonClass{adminButton("YES, CLEAR","confirm_"+key),adminButton("Cancel","home")}))
+	case strings.HasPrefix(data,"confirm_"):
+		key:=strings.TrimPrefix(data,"confirm_"); if !consumeConfirmation(key) {return sendAdmin(ctx,chatID,"Confirmation expired. Nothing was deleted.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")}))}
+		var err error
+		switch key {case "m3uclear":err=m3uRequest(http.MethodPost,"clear","",nil);case "catalogclear":err=catalogRequest(http.MethodPost,"clear","",nil);case "clearboth":err=m3uRequest(http.MethodPost,"clear","",nil);if err==nil {err=catalogRequest(http.MethodPost,"clear","",nil)}}
+		if err!=nil {return sendAdmin(ctx,chatID,"Clear failed: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")}))}
+		return sendAdmin(ctx,chatID,"✅ Cleanup completed.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")}))
+	}
+	return sendAdmin(ctx,chatID,"Unknown action.",adminMarkup([]tg.KeyboardButtonClass{adminButton("Home","home")}))
 }
 
 func rememberConfirmation(key string) {

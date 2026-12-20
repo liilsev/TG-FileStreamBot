@@ -116,6 +116,10 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		body, markup := renderPlaylistEntries(entries, category, "view")
 		return sendAdmin(ctx, chatID, body, markup)
 	case data == "clean_menu":
+		playlistSelection.Lock()
+		delete(playlistSelection.entries, chatID)
+		delete(playlistSelection.category, chatID)
+		playlistSelection.Unlock()
 		return sendAdmin(ctx, chatID, "🧹 Clean GOATED playlists\nChoose a playlist:", playlistCategoryButtons("clean_cat"))
 	case strings.HasPrefix(data, "clean_cat_"):
 		category := strings.TrimPrefix(data, "clean_cat_")

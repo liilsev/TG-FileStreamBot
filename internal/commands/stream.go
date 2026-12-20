@@ -158,11 +158,14 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 			// underscores or other filesystem-safe substitutions).
 			title := ""
 			if caption != "" {
-				lines := strings.SplitN(caption, "\\n", 2)
+				lines := strings.SplitN(caption, "\n", 2)
 				if len(lines) > 0 {
 					title = strings.TrimSpace(lines[0])
+					// Hashtags are metadata, not part of the displayed title.
+					if i := strings.Index(title, "#"); i >= 0 {
+						title = strings.TrimSpace(title[:i])
+					}
 				}
-			}
 			if title == "" {
 				title = strings.TrimSpace(file.FileName)
 			}

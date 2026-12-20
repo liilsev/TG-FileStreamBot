@@ -31,9 +31,11 @@ func ExtractVideoID(caption string) string {
 // as the key, so retries update the same entry instead of creating duplicates.
 func Publish(id, title, streamURL string) error {
 	endpoint := strings.TrimRight(os.Getenv("M3U_UPDATE_URL"), "/")
-	secret := os.Getenv("M3U_SECRET")
+	// Reuse the admin credential: it is already shared with the Worker and
+	// avoids two independently managed secrets drifting out of sync.
+	secret := os.Getenv("M3U_ADMIN_SECRET")
 	if endpoint == "" || secret == "" {
-		return fmt.Errorf("M3U_UPDATE_URL and M3U_SECRET must be configured")
+		return fmt.Errorf("M3U_UPDATE_URL and M3U_ADMIN_SECRET must be configured")
 	}
 	if id == "" || title == "" || !strings.HasPrefix(streamURL, "https://") {
 		return fmt.Errorf("invalid M3U entry")

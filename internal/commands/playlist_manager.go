@@ -33,6 +33,7 @@ func (m *command) LoadPlaylistManager(d dispatcher.Dispatcher) {
 func playlistCategoryName(category string) string {
 	switch category {
 	case "short_drama": return "Short Drama"
+	case "series_short_drama": return "Series short drama"
 	case "vod": return "VOD"
 	case "music": return "Music"
 	}
@@ -58,6 +59,7 @@ func getPlaylistCategory(category string) ([]m3uEntry, error) {
 func playlistCategoryButtons(action string) *tg.ReplyInlineMarkup {
 	return adminMarkup(
 		[]tg.KeyboardButtonClass{adminButton("🎬 Short Drama", action+"_short_drama")},
+		[]tg.KeyboardButtonClass{adminButton("📺 Series short drama", action+"_series_short_drama")},
 		[]tg.KeyboardButtonClass{adminButton("📽 VOD", action+"_vod")},
 		[]tg.KeyboardButtonClass{adminButton("🎵 Music", action+"_music")},
 		[]tg.KeyboardButtonClass{adminButton("⬅️ Back", "home")},

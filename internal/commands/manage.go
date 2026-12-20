@@ -242,9 +242,9 @@ func manageCallback(ctx *ext.Context, u *ext.Update) error {
 		body, markup := renderPlaylistEntries(updated, category, "clean")
 		return sendAdmin(ctx, chatID, fmt.Sprintf("✅ Deleted %d item(s).\\n\\n", len(ids))+body, markup)
 	case data == "home":
-		return sendAdmin(ctx, chatID, "🛠 FileStreamBot Admin Panel", adminMarkup(
-			[]tg.KeyboardButtonClass{adminButton("📚 ReelRelay catalog","catalog")},
-			[]tg.KeyboardButtonClass{adminButton("📂 M3U Playlist","playlists")}))
+		return sendAdmin(ctx, chatID, "🛠 FileStreamBot Management\nChoose what you want to manage:", adminMarkup(
+			[]tg.KeyboardButtonClass{adminButton("📂 Playlists", "playlists")},
+			[]tg.KeyboardButtonClass{adminButton("📚 Catalog", "catalog")}))
 	case data == "m3u":
 		var result m3uResponse
 		if err:=m3uRequest(http.MethodGet,"","",&result); err!=nil { return sendAdmin(ctx,chatID,"M3U API error: "+err.Error(),adminMarkup([]tg.KeyboardButtonClass{adminButton("⬅️ Back","home")})) }

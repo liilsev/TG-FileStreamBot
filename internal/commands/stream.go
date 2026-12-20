@@ -173,7 +173,21 @@ func sendLink(ctx *ext.Context, u *ext.Update) error {
 			if title == "" {
 				title = videoID
 			}
-			if err := m3u.Publish(videoID, title, link); err != nil {
+			descriptionLines := make([]string, 0)
+			captionLines := strings.Split(caption, "\n")
+			for i, line := range captionLines {
+				if i == 0 {
+					continue
+				}
+				line = strings.TrimSpace(line)
+				lower := strings.ToLower(line)
+				if line == "" || strings.Contains(lower, "id:") || strings.HasPrefix(line, "#") {
+					continue
+				}
+				descriptionLines = append(descriptionLines, line)
+			}
+			description := strings.Join(descriptionLines, "\n")
+			if err := m3u.Publish(videoID, title, description, link, file.FileName, file.FileSize, file.MimeType); err != nil {
 				utils.Logger.Sugar().Warnf("Failed to publish video %s to Cloudflare M3U: %v", videoID, err)
 			} else {
 				utils.Logger.Sugar().Infof("Published video %s to Cloudflare M3U", videoID)
